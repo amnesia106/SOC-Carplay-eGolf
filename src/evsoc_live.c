@@ -104,7 +104,10 @@ int evsoc_live_apply(evsoc_state *st, const evsoc_live *live) {
     next = *st;
     if (live->has_soc) next.soc_pct = live->soc_pct;
     if (live->has_range) next.range_km = live->range_km;
-    if (live->has_full_range) next.full_range_km = live->full_range_km;
+    /* The DSI catalogue range (e.g. 330 km) is a standardised full-charge
+     * figure, not the current-condition full range. Always derive
+     * full_range_km from the live range and SoC instead (110 km / 60 % -> 183). */
+    next.full_range_km = 0;
     next.current_wh = 0; /* derive from SoC and the configured usable capacity */
     if (live->has_charge_state) {
         next.charging = (uint8_t)(live->charge_state == 2 || live->charge_state == 3);

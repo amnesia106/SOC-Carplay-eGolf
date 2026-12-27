@@ -446,14 +446,14 @@ static void test_live_file(void) {
     }
     before = st;
     CHECK(evsoc_live_apply(&st, &lv) == 1);
-    CHECK(st.soc_pct == 55 && st.range_km == 110 && st.full_range_km == 218 && st.current_wh == 0);
+    CHECK(st.soc_pct == 55 && st.range_km == 110 && st.full_range_km == 0 && st.current_wh == 0);
     CHECK(evsoc_live_apply(&st, &lv) == 0); /* idempotent */
     n = evsoc_build_status_update(msg, sizeof(msg), &st);
     CHECK(n > 100);
     CHECK(find_tlv(msg, n, 11, &v) && evsoc_rd16(v.data) == 110);
     CHECK(find_tlv(msg, n, 22, &v) && evsoc_rd32(v.data) == 17600);
     CHECK(find_tlv(msg, n, 24, &v) && evsoc_rd32(v.data) == 55000);
-    CHECK(find_tlv(msg, n, 30, &v) && evsoc_rd16(v.data) == 218);
+    CHECK(find_tlv(msg, n, 30, &v) && evsoc_rd16(v.data) == 200); /* derived: 110/55% = 200 km */
 
     /* missing end=1 */
     f = fopen(path, "w");
@@ -467,7 +467,7 @@ static void test_live_file(void) {
     CHECK(evsoc_live_apply(&st, &lv) == 1 && st.soc_pct == 77 && st.range_km == 110);
     remove(path);
     CHECK(evsoc_live_read("out/does-not-exist.live", &lv) == 0);
-    printf("live file: SoC=55%% range=110 full=218 -> 0xA101 SoC=55000, current=17600, range=110, full=218; stale/invalid rejected\n");
+    printf("live file: SoC=55%% range=110 -> 0xA101 SoC=55000, current=17600, range=110, full=200 (derived); stale/invalid rejected\n");
 }
 
 int main(void) {
