@@ -269,5 +269,5 @@ echo "  config:    $BASE/iap2.cfg (system cfg untouched)"
 echo "  values:    $BASE/ev.conf"
 echo "  log:       /dev/shmem/evsoc.log"
 echo "  disable:   touch $BASE/disable"
-echo "  NEXT: reboot, unplug SmartDongle, connect iPhone by USB"
+echo "  NEXT: reboot, connect iPhone via USB cable or CarPlay SmartDongle"
 exit 0

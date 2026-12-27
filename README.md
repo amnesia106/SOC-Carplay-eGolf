@@ -72,7 +72,7 @@ Currently supported (fail-closed — anything else is refused before the first w
 | Stock `mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installed |
 | Phone | iPhone with CarPlay (EV routing set up) |
-| Connection | USB cable directly to the unit (unplug any CarPlay SmartDongle) |
+| Connection | USB cable directly to the unit **or** a CarPlay SmartDongle — both tested and working |
 
 Other firmware trains (e.g. P4521, other CarPlay Maps versions) need new offsets/hashes — see [Open issues](#open-issues).
 
@@ -91,7 +91,7 @@ Other firmware trains (e.g. P4521, other CarPlay Maps versions) need new offsets
 3. Open **EV-Status** and choose **EV-Status installieren / aktualisieren**. The installer checks every hash (firmware, driver, config, stock `mm-ipod`, payload), backs up the stock `mm-ipod` and `lsd.sh`, installs the files and adds `EvSocFeed.jar` to the boot classpath.
    Success ends with `EVSOC_INSTALL_OK`. Logs are written to `Log/evsoc/` on the SD card.
 4. **Reboot the unit** (Toolbox → Reboot unit or hold the power knob).
-5. **iPhone:** connect by USB cable to CarPlay. If EV routing was not set up before, open Apple Maps on the iPhone while connected:
+5. **iPhone:** connect to CarPlay — either by USB cable directly or through a CarPlay SmartDongle (both tested). If EV routing was not set up before, open Apple Maps on the iPhone while connected:
    - Maps → profile → **Vehicles**: the e-Golf should appear with its live SoC and connector type CCS2/Mennekes.
    - If the vehicle list is missing, go to iPhone Settings → General → CarPlay → forget the car, reconnect, and accept the EV routing prompt; then plan a route in Apple Maps.
 6. The EV-Status **Status** entry shows hashes, the live snapshot and the hook log.
@@ -288,7 +288,7 @@ Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzu
 | Stock-`mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 Bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installiert |
 | Telefon | iPhone mit CarPlay (EV-Routing eingerichtet) |
-| Verbindung | USB-Kabel direkt an der Unit (CarPlay-SmartDongle abziehen) |
+| Verbindung | USB-Kabel direkt an der Unit **oder** CarPlay-SmartDongle – beides getestet und funktioniert |
 
 Andere Firmware-Stände (z. B. P4521, andere CarPlay-Maps-Versionen) benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
 
@@ -304,7 +304,7 @@ Andere Firmware-Stände (z. B. P4521, andere CarPlay-Maps-Versionen) benötigen 
 3. **EV-Status** öffnen und **EV-Status installieren / aktualisieren** wählen. Der Installer prüft alle Hashes (Firmware, Treiber, Config, Stock-`mm-ipod`, Payload), sichert Stock-`mm-ipod` und `lsd.sh`, installiert die Dateien und hängt `EvSocFeed.jar` an den Boot-Classpath.
    Erfolg endet mit `EVSOC_INSTALL_OK`. Logs landen auf der SD unter `Log/evsoc/`.
 4. **Unit neu starten** (Toolbox → Reboot unit oder Powertaste gedrückt halten).
-5. **iPhone:** per USB-Kabel mit CarPlay verbinden. Falls EV-Routing noch nicht eingerichtet war, Apple Maps auf dem iPhone bei bestehender Verbindung öffnen:
+5. **iPhone:** mit CarPlay verbinden – per USB-Kabel direkt oder über einen CarPlay-SmartDongle (beides getestet). Falls EV-Routing noch nicht eingerichtet war, Apple Maps auf dem iPhone bei bestehender Verbindung öffnen:
    - Karten → Profil → **Fahrzeuge**: Der e-Golf sollte mit Live-SoC und Steckertyp CCS2/Mennekes erscheinen.
    - Fehlt die Fahrzeugliste: iPhone → Einstellungen → Allgemein → CarPlay → Auto ignorieren, neu verbinden und den EV-Routing-Hinweis bestätigen; danach eine Route in Apple Maps planen.
 6. Der EV-Status-Eintrag **Status** zeigt Hashes, den Live-Snapshot und das Hook-Log.
