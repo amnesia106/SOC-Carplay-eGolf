@@ -6,6 +6,8 @@
 [![Platform: MIB2 High / MU1367](https://img.shields.io/badge/platform-MIB2%20High%20%C2%B7%20MU1367-0f766e.svg)](#compatibility)
 [![Status: tested in car](https://img.shields.io/badge/status-tested%20in%20car-16a34a.svg)](#what-works)
 
+**Language:** English · [Deutsch](#deutsch)
+
 This plugin teaches the iPhone what the e-Golf already knows: how full the traction battery is and how far it goes. Apple Maps shows the real SoC under **Vehicles** and uses it for EV routing — arrival charge, range and charging stops — on the CarPlay screen.
 
 <table>
@@ -220,3 +222,202 @@ Tracked on GitHub:
 ## License
 
 [GNU General Public License v3.0 or later](LICENSE) for this project's own code.
+
+---
+
+<a id="deutsch"></a>
+# Deutsch
+
+**Live-Ladezustand (SoC) der Traktionsbatterie und elektrische Reichweite für Apple Maps EV-Routing auf einem VW MIB2 High (Discover Pro).**
+
+Dieses Plugin bringt dem iPhone bei, was der e-Golf ohnehin schon weiß: wie voll die Traktionsbatterie ist und wie weit er kommt. Apple Maps zeigt den echten SoC unter **Fahrzeuge** und nutzt ihn für das EV-Routing – Ankunftsladestand, Reichweite und Ladestopps – auf dem CarPlay-Bildschirm.
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/images/iphone-vehicle.jpg" alt="Apple Maps Fahrzeuge-Seite mit e-Golf und 60 %"><br><sub>Apple Maps → Fahrzeuge: Live-SoC des e-Golf, CCS2 + Mennekes</sub></td>
+<td align="center" width="33%"><img src="docs/images/iphone-route.jpg" alt="Apple Maps EV-Route mit Ladestopps"><br><sub>EV-Routing: Live-Start-SoC, Ankunfts-SoC, Ladestopps</sub></td>
+<td align="center" width="33%"><img src="docs/images/carplay-arrival.jpg" alt="CarPlay Apple Maps Routenleiste mit Ankunfts-SoC"><br><sub>CarPlay: Akkustand bei Ankunft in der Routenleiste</sub></td>
+</tr>
+</table>
+
+*Screenshots aus einem Testfahrzeug, zugeschnitten und ohne Metadaten.*
+
+## Was funktioniert
+
+- **Live-SoC** aus dem HMI des Fahrzeugs (`DSICarHybrid` / `DSICarEco`) → Apple Maps **Fahrzeuge**-Seite und EV-Routing (keine statischen Werte, Aktualisierung während der Fahrt).
+- **Apple Maps EV-Routing** auf CarPlay: geschätzter Akkustand bei Ankunft und automatische Ladestopps, basierend auf Live-SoC/Reichweite und editierbaren Lade-/Verbrauchsmodellen.
+- **AID-Karte bleibt unangetastet**: CarPlay Maps spiegelt weiterhin den Apple-Maps-Cluster-Stream auf das Active Info Display.
+- **Fail-closed-Installer** mit SHA-256-Prüfungen, Backups, Rollback und Uninstaller.
+- Alles läuft über einen Eintrag im **Green Engineering Menu (GEM)** auf der Unit.
+
+> Der grüne Akku-Badge in der AID-Clusteransicht ist **noch nicht gelöst** – Apple Maps zeichnet den SoC derzeit auf dem iPhone und dem CarPlay-Hauptbildschirm, aber nicht im Cluster-Videostream. Siehe [Offene Issues](#offene-issues).
+
+## So funktioniert es
+
+```mermaid
+flowchart LR
+    A[DSICarHybrid<br/>updateHybridCharge → SoC %] --> C[EvSocFeed.jar<br/>HMI-Java-1.2-Shim]
+    B[DSICarEco<br/>aktuelle Reichweite, Restenergie] --> C
+    C -->|schreibt alle 2 s| D[/dev/shmem/evsoc.live/]
+    D -->|liest alle 200 ms| E[libev_mu1367.so<br/>LD_PRELOAD in mm-ipod]
+    E -->|Ident: VehicleInformation + VehicleStatus<br/>0xA101 alle 10 s| F[Apple Maps EV-Routing]
+    F --> G[iPhone: Fahrzeuge + Ankunfts-SoC + Ladestopps]
+    F --> H[CarPlay-Hauptbildschirm → CarPlay-Maps-Spiegel → AID]
+```
+
+1. **`EvSocFeed.jar`** (vorgebauter Java-1.2-/J9-Shim für MU1367 HMI `H29.319.75`) wird in `lsd.sh` an den Anfang des HMI-Boot-Classpaths gehängt. Er greift die Stock-HMI-Callbacks für SoC und Reichweite ab und schreibt einen Heartbeat-Snapshot nach `/dev/shmem/evsoc.live`.
+2. **`libev_mu1367.so`** wird durch den `mm-ipod`-Launcher-Wrapper in `mm-ipod` vorgeladen. Nach Prüfung des CarPlay-Maps-Treibers (SHA-256 und Tabellenlayout):
+   - ersetzt er die Stock-Builder für `VehicleInformationComponent` (0x14) und `VehicleStatusComponent` (0x15) durch EV-fähige Builder (elektrisch, e-Golf, CCS2 40 kW, Typ 2 7,2 kW; EV-Status-Flags 3, 6, 11, 15, 21, 30),
+   - lauscht rein lesend auf dem iAP2-Empfangspfad nach `StartVehicleStatusUpdates` (`0xA100`) / `StopVehicleStatusUpdates` (`0xA102`),
+   - sendet `VehicleStatusUpdate` (`0xA101`) sofort und danach alle 10 s, solange abonniert ist – mit `range`, `range_electric`, `min/current/max energy`, `displayed_battery_percentage ×1000`, Lade-/Verbrauchs-JSON-Verträgen und `max_range_electric`.
+   - Live-Werte haben Vorrang; fehlt `/dev/shmem/evsoc.live`, ist sie ungültig oder bleibt der Heartbeat aus, fällt der Hook auf die statischen Werte in `ev.conf` zurück.
+3. **`iap2.cfg`** ist eine Kopie der CarPlay-Maps-Konfiguration, bei der nur die `[ident]`-Zeilen ergänzt sind:
+   `sendmsgs=…,0xA101`, `recvmsgs=…,0xA100,0xA102`. Die Originaldatei `/mnt/system/etc/mm/iap2.cfg` wird nie verändert.
+4. **`mm-ipod`-Launcher** (`mm-ipod` in der Payload) ersetzt `/mnt/app/armle/usr/sbin/mm-ipod`. Er prüft das gesicherte Stock-`mm-ipod` (`de99a7f4…`, 40 297 Bytes), setzt `LD_PRELOAD` und leitet das `config=…`-Token im `-d`-Argument auf `/mnt/app/evsoc/iap2.cfg` um. Mit `/mnt/app/evsoc/disable` startet er das Stock-Binary unverändert.
+
+## Kompatibilität
+
+Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzugriff abgelehnt):
+
+| Komponente | Voraussetzung |
+|---|---|
+| Headunit | MIB2 High (Discover Pro), VW **MU1367 K4525**, AID **791** 12,3" |
+| HMI | `/ifs/lsd.jxe` 55 840 541 Bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
+| CarPlay Maps | **v1.7.0-e**, Treiber `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
+| CarPlay-Maps-Konfiguration | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
+| Stock-`mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 Bytes |
+| Toolbox | MIB2 Toolbox / Green Engineering Menu installiert |
+| Telefon | iPhone mit CarPlay (EV-Routing eingerichtet) |
+| Verbindung | USB-Kabel direkt an der Unit (CarPlay-SmartDongle abziehen) |
+
+Andere Firmware-Stände (z. B. P4521, andere CarPlay-Maps-Versionen) benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
+
+## Installation
+
+1. **SD-Baum** aus diesem Repository auf die Wurzel einer FAT32-SD-Karte kopieren und in die vorhandene MIB2-Toolbox-Karte integrieren:
+   - `installer/sd/Custom/evsoc/…`
+   - `installer/sd/Toolbox/GEM/evsoc.esd`
+   - `installer/sd/Toolbox/scripts/evsoc_*.sh`
+   
+   Vorhandene Dateien unter `Custom/` und `Toolbox/` werden nicht überschrieben.
+2. **Im Auto:** SD einstecken, **Green Engineering Menu** öffnen und einmal **Update toolbox** ausführen. Damit werden die kleinen GEM-Helferskripte unter `/mnt/app/eso/hmi/engdefs/` installiert und der Menüpunkt **MQB Coding → Customization → EV-Status** erscheint.
+3. **EV-Status** öffnen und **EV-Status installieren / aktualisieren** wählen. Der Installer prüft alle Hashes (Firmware, Treiber, Config, Stock-`mm-ipod`, Payload), sichert Stock-`mm-ipod` und `lsd.sh`, installiert die Dateien und hängt `EvSocFeed.jar` an den Boot-Classpath.
+   Erfolg endet mit `EVSOC_INSTALL_OK`. Logs landen auf der SD unter `Log/evsoc/`.
+4. **Unit neu starten** (Toolbox → Reboot unit oder Powertaste gedrückt halten).
+5. **iPhone:** per USB-Kabel mit CarPlay verbinden. Falls EV-Routing noch nicht eingerichtet war, Apple Maps auf dem iPhone bei bestehender Verbindung öffnen:
+   - Karten → Profil → **Fahrzeuge**: Der e-Golf sollte mit Live-SoC und Steckertyp CCS2/Mennekes erscheinen.
+   - Fehlt die Fahrzeugliste: iPhone → Einstellungen → Allgemein → CarPlay → Auto ignorieren, neu verbinden und den EV-Routing-Hinweis bestätigen; danach eine Route in Apple Maps planen.
+6. Der EV-Status-Eintrag **Status** zeigt Hashes, den Live-Snapshot und das Hook-Log.
+
+### Deinstallation
+
+GEM → **EV-Status → EV-Status entfernen**: stellt das verifizierte Stock-`mm-ipod` wieder her (aus `/mnt/app/evsoc/backup/mm-ipod.stock` oder dem SD-Backup `Log/evsoc/mm-ipod.stock.backup`), entfernt den `EvSocFeed.jar`-Eintrag aus `lsd.sh` und löscht `/mnt/app/evsoc`. Danach neu starten.
+
+Sofort-Schalter ohne Deinstallation: `/mnt/app/evsoc/disable` anlegen und `mm-ipod` neu starten bzw. rebooten; der Launcher führt dann das Stock-Binary ohne Hook aus.
+
+## Was auf der Unit geändert wird
+
+| Pfad | Änderung | Backup / Rückgängig |
+|---|---|---|
+| `/mnt/app/evsoc/` | neu: Hook, Launcher-Kopie, `EvSocFeed.jar`, `iap2.cfg`, `ev.conf`, `evsoc_verify`, `SHA256SUMS` | wird bei Deinstallation gelöscht |
+| `/mnt/app/evsoc/backup/mm-ipod.stock` | Kopie des Stock-`mm-ipod` | wird bei Deinstallation wiederhergestellt; zusätzliche Kopie auf der SD unter `Log/evsoc/mm-ipod.stock.backup` |
+| `/mnt/app/evsoc/backup/lsd.sh.orig` | Kopie von `lsd.sh` vor der Boot-Classpath-Änderung | für Installer-Rollback |
+| `/mnt/app/armle/usr/sbin/mm-ipod` | durch Launcher-Wrapper ersetzt | Stock wird bei Deinstallation wiederhergestellt |
+| `/mnt/app/eso/hmi/lsd/lsd.sh` | ein `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:`-Eintrag in der vorhandenen `BOOTCLASSPATH`-Prepend-Zeile | Eintrag wird bei Deinstallation entfernt |
+| `/mnt/app/eso/hmi/engdefs/evsoc.esd`, `scripts/mqb/evsoc_*.sh` | GEM-Menü-Helfer (nach Update toolbox) | unkritisch, können manuell gelöscht werden |
+| `ipod-drvr-iap2.so`, `/mnt/system/etc/mm/iap2.cfg`, `core.so`, `dio_manager`, CarPlay-JARs, HMI-JARs, Codierung, Cluster | **nicht verändert** | — |
+
+Der Installer bricht ab, bevor er etwas anfasst, wenn eine Hash-, Layout- oder Syntaxprüfung fehlschlägt. Geschrieben wird über temporäre Dateien, die erst nach der Verifikation umbenannt werden.
+
+## Konfiguration
+
+`/mnt/app/evsoc/ev.conf` enthält Fallback-Werte und das Fahrzeugprofil:
+
+```ini
+soc=77
+range_km=168
+full_range_km=218
+max_wh=32000
+min_wh=0
+current_wh=24640
+low_range_warning=0
+charging=0
+interval_s=10
+name=e-Golf
+dc_max_w=40000
+ac_max_w=7200
+```
+
+Solange der Live-Feed läuft, kommen SoC und Reichweite aus dem Auto (Lade-/Steckerzustand ist vorbereitet, siehe [Offene Issues](#offene-issues)). `max_wh`, Stecker, Name sowie Lade-/Verbrauchsverträge sind weiterhin Profilwerte.
+
+## Build und Tests
+
+Der C-Code ist portables C99 und wird auf dem Host getestet:
+
+```sh
+make test        # Kern-Tests, Launcher-Rewrite-Test, Installer-/Uninstaller-Mock-Root-Tests
+make host-audit  # QNX-Hook-/Launcher-Quellen mit Host-Warnungen kompilieren
+```
+
+QNX-6.5-ARMv7-Cross-Build (benötigt Docker und das Image
+[`qnx65-armv7-toolchain:8.5`](https://github.com/luka-dev/qnx65-armv7-toolchain)):
+
+```sh
+./build-qnx.sh   # baut libev_mu1367.so, mm-ipod, evsoc_verify zweimal und vergleicht die Hashes
+```
+
+`EvSocFeed.jar` ist ein vorgebauter Shim für MU1367 HMI `H29.319.75`; der Quellcode der eigenen Hilfsklasse liegt unter `livefeed/src/evsoc/feed/EvSocFeed.java`. Er wird nicht aus diesem Repository neu gebaut, weil die Stock-HMI-Klasse, die er erweitert, proprietär ist.
+
+Repository-Struktur:
+
+```
+├── src/                 C-Kern, Live-Parser, LD_PRELOAD-Hook, Launcher, Verifier, SHA-256
+├── tests/               Host-Tests
+├── livefeed/            EvSocFeed-Hilfsquelle + Hinweise zum vorgebauten JAR
+├── installer/           Install-/Uninstall-/Status-/Dump-Skripte, GEM-Wrapper, Payload, Host-Tests
+│   ├── payload/         vorgebaute QNX-Binaries, EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
+│   └── sd/              fertiger SD-Baum zum Kopieren
+├── config/              Beispiel-Fallback-Konfiguration
+├── tools/               Treiber-Layout-Prüfer
+└── docs/images/         Screenshots
+```
+
+## Fehlerbehebung
+
+| Symptom | Prüfung |
+|---|---|
+| Installer bricht ab mit `…_HASH_MISMATCH` / `…REQUIRED` | Unit oder CarPlay-Maps-Version weicht von der [Kompatibilitätstabelle](#kompatibilität) ab. Es wurde nichts verändert. |
+| Installer bricht ab mit `LSD_SH_LAYOUT_UNSUPPORTED` | `lsd.sh`-Layout weicht ab; nicht erzwingen. |
+| Apple Maps zeigt weiter 77 % / 168 km | Live-Feed nicht aktiv. GEM → EV-Status → **Status** ausführen und `Log/evsoc/latest-status.log` prüfen: `evsoc.live` muss existieren (`soc=…`, `range_km=…`, `end=1`) und `evsoc.log` muss `live_values_applied` enthalten. |
+| `evsoc.live` fehlt | HMI hat `EvSocFeed.jar` nicht geladen (`lsd.sh`-Eintrag prüfen und neu starten) oder Schreiben nach `/dev/shmem` schlug fehl. |
+| Fahrzeugliste fehlt in Apple Maps | CarPlay auf dem iPhone ignorieren und neu verbinden, dann Apple Maps bei bestehender Verbindung öffnen. |
+| Keine Ladestopps / seltsame Ankunfts-% | Lade- und Verbrauchskurven sind noch Beispielkurven; siehe offene Issues. |
+
+## Offene Issues
+
+Auf GitHub verfolgt:
+
+- [#1 AID: grüner Akku-Badge erscheint nicht im Apple-Maps-Cluster-Stream](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/1)
+- [#2 Verbrauchs- und Ladekurven kalibrieren; Vollreichweite aus Live-Reichweite/SoC ableiten](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/2)
+- [#3 ResidualEnergy, Lade- und Steckerzustand anbinden (0xA101 Feld 25/28)](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/3)
+- [#4 Unterstützung weiterer Firmware- und CarPlay-Maps-Versionen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/4)
+
+## Datenschutz und Haftungsausschluss
+
+- Dieses Repository enthält **keine Firmware-Abbilder, keine Fahrzeug-Dumps, keine VIN, keine Logs, keine Pairing-Daten und keine personenbezogenen Daten**. Die Screenshots sind zugeschnitten und ohne Metadaten.
+- Es installiert nur auf einer Unit, die bereits die nötige Stock-Firmware und CarPlay-Maps-Schicht betreibt; es werden keine kostenpflichtigen Funktionen, Lizenzen oder Apple-Authentifizierung umgangen.
+- Änderungen an einer Headunit können CarPlay oder das HMI lahmlegen. Nutzung auf eigenes Risiko, Backup auf der Unit aufbewahren und nur installieren, wenn die Installer-Prüfungen durchlaufen.
+- Nicht mit Volkswagen, Harman, Apple, BlackBerry/QNX oder den CarPlay-Maps-Autoren verbunden oder von ihnen unterstützt.
+
+## Danksagung
+
+- [andy83-projects/mh2p-cluster](https://github.com/andy83-projects/mh2p-cluster) – iAP2-EV-Status-Referenz (`evroute`, `EvDataFeed`)
+- [samrum/egmp-carplay-ev-routing](https://github.com/samrum/egmp-carplay-ev-routing) – iAP2-EV-Felder/Vertrags-Referenz
+- [brisoleg/e-golf-mib2](https://github.com/brisoleg/e-golf-mib2) – MU1367-AID-/Launcher-/Stock-Hash-Referenz
+- [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) / omonob – CarPlay-Maps-VC-Integration für MU1367/AID 791
+- [luka-dev/qnx65-armv7-toolchain](https://github.com/luka-dev/qnx65-armv7-toolchain) – QNX-6.5-Cross-Toolchain
+- [jilleb/mib2-toolbox](https://github.com/jilleb/mib2-toolbox) – Green Engineering Menu / Toolbox
+
+## Lizenz
+
+[GNU General Public License v3.0 oder später](LICENSE) für den eigenen Code dieses Projekts.
