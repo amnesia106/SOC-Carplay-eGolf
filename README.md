@@ -8,6 +8,9 @@
 
 **Language:** English · [Deutsch](#deutsch)
 
+> [!WARNING]
+> **Use at your own risk!** Modifying the head unit can break CarPlay or the HMI. This project comes with **no warranty**; install only on a compatible unit, keep the backups and use the fail-closed installer. Not affiliated with or endorsed by Volkswagen, Harman, Apple, BlackBerry/QNX or the CarPlay Maps authors.
+
 This plugin teaches the iPhone what the e-Golf already knows: how full the traction battery is and how far it goes. Apple Maps shows the real SoC under **Vehicles** and uses it for EV routing — arrival charge, range and charging stops — on the CarPlay screen.
 
 <table>
@@ -229,6 +232,9 @@ Tracked on GitHub:
 # Deutsch
 
 **Live-Ladezustand (SoC) der Traktionsbatterie und elektrische Reichweite für Apple Maps EV-Routing auf einem VW MIB2 High (Discover Pro).**
+
+> [!WARNING]
+> **Nutzung auf eigene Gefahr!** Änderungen an der Headunit können CarPlay oder das HMI lahmlegen. Dieses Projekt kommt **ohne jegliche Gewährleistung**; nur auf einer kompatiblen Unit installieren, Backups aufbewahren und den Fail-closed-Installer nutzen. Nicht mit Volkswagen, Harman, Apple, BlackBerry/QNX oder den CarPlay-Maps-Autoren verbunden oder von ihnen unterstützt.
 
 Dieses Plugin bringt dem iPhone bei, was der e-Golf ohnehin schon weiß: wie voll die Traktionsbatterie ist und wie weit er kommt. Apple Maps zeigt den echten SoC unter **Fahrzeuge** und nutzt ihn für das EV-Routing – Ankunftsladestand, Reichweite und Ladestopps – auf dem CarPlay-Bildschirm.
 
