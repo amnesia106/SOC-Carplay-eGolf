@@ -194,10 +194,10 @@ Repository layout:
 
 Tracked on GitHub:
 
-- AID cluster view: green SoC badge not rendered by Apple Maps (live data works on iPhone/CarPlay main screens)
-- Calibrate charging and consumption contracts (placeholders; use `DSICarEco` data / DC charge logs); derive full-charge range from live range/SoC instead of catalogue range
-- Wire residual energy, charging and plug state into `0xA101` (incl. optional fields 25/28)
-- Support more firmware / CarPlay Maps versions (P4521, other driver hashes)
+- [#1 AID: grüner Akku-Badge erscheint nicht im Apple-Maps-Cluster-Stream](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/1)
+- [#2 Verbrauchs- und Ladekurven kalibrieren; Vollreichweite aus Live-Reichweite/SoC ableiten](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/2)
+- [#3 ResidualEnergy, Lade- und Steckerzustand anbinden (0xA101 Feld 25/28)](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/3)
+- [#4 Unterstützung weiterer Firmware- und CarPlay-Maps-Versionen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/4)
 
 ---
 
