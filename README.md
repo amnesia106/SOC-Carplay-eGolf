@@ -79,6 +79,8 @@ Currently supported (fail-closed — anything else is refused before the first w
 
 Other firmware trains (e.g. P4521) or CarPlay Maps versions with a different driver/config need new offsets/hashes — see [Open issues](#open-issues).
 
+> **CarPlay Maps v1.7.3 note:** native wireless CarPlay uses its own iAP2 stack (`wlcpd`/`airplayd`) and does not run the `mm-ipod` hook. EV routing therefore works over **USB cable or CarPlay SmartDongle**, but **not yet over native wireless CarPlay** — Apple Maps then shows the e-Golf without CCS2/Mennekes and reports no EV routes. Tracked in [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
+
 ---
 
 ## Installation
@@ -219,6 +221,7 @@ Tracked on GitHub:
 - [#2 Verbrauchs- und Ladekurven kalibrieren; Vollreichweite aus Live-Reichweite/SoC ableiten](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/2)
 - [#3 ResidualEnergy, Lade- und Steckerzustand anbinden (0xA101 Feld 25/28)](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/3)
 - [#4 Unterstützung weiterer Firmware- und CarPlay-Maps-Versionen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/4)
+- [#5 EV-Routing über natives Wireless-CarPlay (v1.7.3, wlcpd) unterstützen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5)
 
 ---
 
@@ -313,6 +316,8 @@ Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzu
 | Verbindung | USB-Kabel direkt an der Unit **oder** CarPlay-SmartDongle – beides getestet und funktioniert |
 
 Andere Firmware-Stände (z. B. P4521) oder CarPlay-Maps-Versionen mit anderem Treiber/anderer Config benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
+
+> **Hinweis zu CarPlay Maps v1.7.3:** Das native Wireless-CarPlay nutzt einen eigenen iAP2-Stack (`wlcpd`/`airplayd`) und läuft nicht über den `mm-ipod`-Hook. EV-Routing funktioniert deshalb per **USB-Kabel oder CarPlay-SmartDongle**, aber **noch nicht über natives Wireless-CarPlay** – Apple Maps zeigt den e-Golf dann ohne CCS2/Mennekes und meldet keine EV-Routen. Verfolgt in [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
 
 ## Installation
 
@@ -439,6 +444,7 @@ Auf GitHub verfolgt:
 - [#2 Verbrauchs- und Ladekurven kalibrieren; Vollreichweite aus Live-Reichweite/SoC ableiten](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/2)
 - [#3 ResidualEnergy, Lade- und Steckerzustand anbinden (0xA101 Feld 25/28)](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/3)
 - [#4 Unterstützung weiterer Firmware- und CarPlay-Maps-Versionen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/4)
+- [#5 EV-Routing über natives Wireless-CarPlay (v1.7.3, wlcpd) unterstützen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5)
 
 ## Datenschutz und Haftungsausschluss
 
