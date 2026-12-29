@@ -73,7 +73,7 @@ Currently supported (fail-closed — anything else is refused before the first w
 | HMI | `/ifs/lsd.jxe` size 55 840 541 bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
 | CarPlay Maps | **v1.7.0-e** (tested in car) and **v1.7.3** (same driver/config hashes; use the [CarPlay Maps update](#updating-carplay-maps) detach/reattach steps), driver `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
 | CarPlay Maps config | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
-| CarPlay Maps v1.7.3 wireless `wlcpd` | stock `/mnt/app/wlcp/bt/wlcpd` SHA-256 `62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`, 187 108 bytes; replaced by EV build `122b7966d4e18d9f274392fd2acfb4d44f8ca25660a1a87b3aa876c9364663ba` when exact stock found (other versions left untouched) |
+| CarPlay Maps v1.7.3 wireless `wlcpd` | stock `/mnt/app/wlcp/bt/wlcpd` SHA-256 `62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`, 187 108 bytes; replaced by EV build `ee0945894b6e3bf0bd1d25ba4739114ada5a9fb96e84553e97f4e401368a1b03` when exact stock found (other versions left untouched) |
 | Stock `mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installed |
 | Phone | iPhone with CarPlay (EV routing set up) |
@@ -324,7 +324,7 @@ Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzu
 | HMI | `/ifs/lsd.jxe` 55 840 541 Bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
 | CarPlay Maps | **v1.7.0-e** (im Auto getestet) und **v1.7.3** (gleiche Treiber-/Config-Hashes; Schritte zum [Abkoppeln/Wiederanbinden](#carplay-maps-aktualisieren) beachten), Treiber `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
 | CarPlay-Maps-Konfiguration | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
-| CarPlay-Maps-v1.7.3-Wireless-`wlcpd` | Stock `/mnt/app/wlcp/bt/wlcpd` SHA-256 `62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`, 187 108 Bytes; wird bei exaktem Stock-Hash durch den EV-Build `122b7966d4e18d9f274392fd2acfb4d44f8ca25660a1a87b3aa876c9364663ba` ersetzt (andere Versionen bleiben unberührt) |
+| CarPlay-Maps-v1.7.3-Wireless-`wlcpd` | Stock `/mnt/app/wlcp/bt/wlcpd` SHA-256 `62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`, 187 108 Bytes; wird bei exaktem Stock-Hash durch den EV-Build `ee0945894b6e3bf0bd1d25ba4739114ada5a9fb96e84553e97f4e401368a1b03` ersetzt (andere Versionen bleiben unberührt) |
 | Stock-`mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 Bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installiert |
 | Telefon | iPhone mit CarPlay (EV-Routing eingerichtet) |

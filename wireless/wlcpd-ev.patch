@@ -1,6 +1,6 @@
 diff -ruN a/wlcpd/Makefile b/wlcpd/Makefile
---- a/wlcpd/Makefile	2026-12-29 09:19:40
-+++ b/wlcpd/Makefile	2026-12-29 09:19:40
+--- a/wlcpd/Makefile	2026-12-29 10:14:25
++++ b/wlcpd/Makefile	2026-12-29 10:14:25
 @@ -6,7 +6,7 @@
  SAN ?= -fsanitize=undefined  # AddressSanitizer hangs at start-up on this Mac; try SAN=-fsanitize=address elsewhere
  WARN = -std=c99 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -pedantic -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion
@@ -56,8 +56,8 @@ diff -ruN a/wlcpd/Makefile b/wlcpd/Makefile
 -	rm -rf $(OBJ) libwlcpd_iap2.a test_wlcpd test_daemon test_app test_crosscheck test_rg test_loc app_host wlcpd *.dSYM
 +	rm -rf $(OBJ) libwlcpd_iap2.a test_wlcpd test_daemon test_app test_crosscheck test_rg test_loc test_evsoc app_host wlcpd *.dSYM
 diff -ruN a/wlcpd/build.sh b/wlcpd/build.sh
---- a/wlcpd/build.sh	2026-12-29 09:19:40
-+++ b/wlcpd/build.sh	2026-12-29 09:19:40
+--- a/wlcpd/build.sh	2026-12-29 10:14:25
++++ b/wlcpd/build.sh	2026-12-29 10:14:25
 @@ -25,7 +25,7 @@
  P=arm-unknown-nto-qnx6.5.0eabi
  $P-gcc -O2 -std=gnu99 -Wall -Wextra -Werror -Wno-unused-parameter -I. \
@@ -69,7 +69,7 @@ diff -ruN a/wlcpd/build.sh b/wlcpd/build.sh
  $P-readelf -h /out/wlcpd | grep -E "Machine|Class|Type" > /out/elf.txt'
 diff -ruN a/wlcpd/evsoc_core.c b/wlcpd/evsoc_core.c
 --- a/wlcpd/evsoc_core.c	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_core.c	2026-12-29 09:19:40
++++ b/wlcpd/evsoc_core.c	2026-12-29 10:14:25
 @@ -0,0 +1,373 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later */
 +#include "evsoc_core.h"
@@ -446,7 +446,7 @@ diff -ruN a/wlcpd/evsoc_core.c b/wlcpd/evsoc_core.c
 +}
 diff -ruN a/wlcpd/evsoc_core.h b/wlcpd/evsoc_core.h
 --- a/wlcpd/evsoc_core.h	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_core.h	2026-12-29 09:19:40
++++ b/wlcpd/evsoc_core.h	2026-12-29 10:14:25
 @@ -0,0 +1,106 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later
 + * evsoc_core: portable iAP2 EV-status builders for the MU1367 e-Golf AID project.
@@ -556,7 +556,7 @@ diff -ruN a/wlcpd/evsoc_core.h b/wlcpd/evsoc_core.h
 +#endif /* EVSOC_CORE_H */
 diff -ruN a/wlcpd/evsoc_engine.c b/wlcpd/evsoc_engine.c
 --- a/wlcpd/evsoc_engine.c	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_engine.c	2026-12-29 09:19:40
++++ b/wlcpd/evsoc_engine.c	2026-12-29 10:14:25
 @@ -0,0 +1,48 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later */
 +#include "evsoc_engine.h"
@@ -608,7 +608,7 @@ diff -ruN a/wlcpd/evsoc_engine.c b/wlcpd/evsoc_engine.c
 +}
 diff -ruN a/wlcpd/evsoc_engine.h b/wlcpd/evsoc_engine.h
 --- a/wlcpd/evsoc_engine.h	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_engine.h	2026-12-29 09:19:40
++++ b/wlcpd/evsoc_engine.h	2026-12-29 10:14:25
 @@ -0,0 +1,38 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later */
 +#ifndef EVSOC_ENGINE_H
@@ -650,7 +650,7 @@ diff -ruN a/wlcpd/evsoc_engine.h b/wlcpd/evsoc_engine.h
 +#endif /* EVSOC_ENGINE_H */
 diff -ruN a/wlcpd/evsoc_live.c b/wlcpd/evsoc_live.c
 --- a/wlcpd/evsoc_live.c	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_live.c	2026-12-29 09:19:40
++++ b/wlcpd/evsoc_live.c	2026-12-29 10:14:25
 @@ -0,0 +1,119 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later */
 +#include "evsoc_live.h"
@@ -773,7 +773,7 @@ diff -ruN a/wlcpd/evsoc_live.c b/wlcpd/evsoc_live.c
 +}
 diff -ruN a/wlcpd/evsoc_live.h b/wlcpd/evsoc_live.h
 --- a/wlcpd/evsoc_live.h	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_live.h	2026-12-29 09:19:40
++++ b/wlcpd/evsoc_live.h	2026-12-29 10:14:25
 @@ -0,0 +1,44 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later
 + * Live snapshot written by EvSocFeed.jar in the HMI to /dev/shmem/evsoc.live.
@@ -821,8 +821,8 @@ diff -ruN a/wlcpd/evsoc_live.h b/wlcpd/evsoc_live.h
 +#endif /* EVSOC_LIVE_H */
 diff -ruN a/wlcpd/evsoc_wl.c b/wlcpd/evsoc_wl.c
 --- a/wlcpd/evsoc_wl.c	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_wl.c	2026-12-29 09:19:40
-@@ -0,0 +1,223 @@
++++ b/wlcpd/evsoc_wl.c	2026-12-29 10:14:25
+@@ -0,0 +1,229 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later
 + * Wireless EV status support for wlcpd. See evsoc_wl.h.
 + */
@@ -1001,6 +1001,12 @@ diff -ruN a/wlcpd/evsoc_wl.c b/wlcpd/evsoc_wl.c
 +    w->engine.last_sent_ms = 0;
 +}
 +
++void evsoc_wl_note(const evsoc_wl *w, const char *text)
++{
++    if (w && text)
++        wl_log(w, text);
++}
++
 +unsigned evsoc_wl_on_start(evsoc_wl *w, const uint8_t *payload, size_t len, uint64_t now_ms)
 +{
 +    unsigned mask;
@@ -1048,8 +1054,8 @@ diff -ruN a/wlcpd/evsoc_wl.c b/wlcpd/evsoc_wl.c
 +}
 diff -ruN a/wlcpd/evsoc_wl.h b/wlcpd/evsoc_wl.h
 --- a/wlcpd/evsoc_wl.h	1970-01-01 01:00:00
-+++ b/wlcpd/evsoc_wl.h	2026-12-29 09:19:40
-@@ -0,0 +1,66 @@
++++ b/wlcpd/evsoc_wl.h	2026-12-29 10:14:25
+@@ -0,0 +1,69 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later
 + * EV status in the wireless iAP2 session of wlcpd (MU1367 e-Golf).
 + * Reads the same /mnt/app/evsoc/ev.conf and /dev/shmem/evsoc.live as the
@@ -1106,6 +1112,9 @@ diff -ruN a/wlcpd/evsoc_wl.h b/wlcpd/evsoc_wl.h
 +/* New link: drop the subscription, keep the loaded config and live freshness. */
 +void evsoc_wl_reset_link(evsoc_wl *w);
 +
++/* Append a short diagnostic line to the shared EV status log. */
++void evsoc_wl_note(const evsoc_wl *w, const char *text);
++
 +/* Feed StartVehicleStatusUpdates (0xA100) payload; returns requested mask. */
 +unsigned evsoc_wl_on_start(evsoc_wl *w, const uint8_t *payload, size_t len, uint64_t now_ms);
 +/* Feed StopVehicleStatusUpdates (0xA102). */
@@ -1117,12 +1126,13 @@ diff -ruN a/wlcpd/evsoc_wl.h b/wlcpd/evsoc_wl.h
 +
 +#endif /* EVSOC_WL_H */
 diff -ruN a/wlcpd/iap2_ident.c b/wlcpd/iap2_ident.c
---- a/wlcpd/iap2_ident.c	2026-12-29 09:19:40
-+++ b/wlcpd/iap2_ident.c	2026-12-29 09:19:40
-@@ -91,6 +91,17 @@
-                 iap2_wr_param_u16(&w, (uint16_t)(IAP2_RG_LIMIT_FIRST + i), d->rg.limit[i]);
-         iap2_wr_group_end(&w);
-     }
+--- a/wlcpd/iap2_ident.c	2026-12-29 10:14:25
++++ b/wlcpd/iap2_ident.c	2026-12-29 10:14:25
+@@ -72,6 +72,18 @@
+         iap2_wr_param_str(&w, IAP2_IDP_SUP_LANG, d->sup_lang[i]);
+     if (d->bt.present)
+         put_comp(&w, IAP2_IDP_BT_COMPONENT, &d->bt);
++    /* EV components (20/21) belong between Bluetooth (17) and Location (22) in the ascending parameter order. */
 +    if (d->ev_present) {
 +        uint8_t inner[512];
 +        size_t n = evsoc_build_vehicle_info_inner(inner, sizeof inner, &d->ev_vehicle);
@@ -1134,12 +1144,12 @@ diff -ruN a/wlcpd/iap2_ident.c b/wlcpd/iap2_ident.c
 +            return -1;
 +        iap2_wr_param(&w, EVSOC_ID_VEHICLE_STATUS, inner, n);
 +    }
-     return iap2_wr_msg_end(&w);
- }
- 
+     if (d->loc) {
+         iap2_wr_group_begin(&w, IAP2_IDP_LOC_COMPONENT);
+         iap2_wr_param_u16(&w, IAP2_LOC_ID, d->loc_id);
 diff -ruN a/wlcpd/iap2_ident.h b/wlcpd/iap2_ident.h
---- a/wlcpd/iap2_ident.h	2026-12-29 09:19:40
-+++ b/wlcpd/iap2_ident.h	2026-12-29 09:19:40
+--- a/wlcpd/iap2_ident.h	2026-12-29 10:14:25
++++ b/wlcpd/iap2_ident.h	2026-12-29 10:14:25
 @@ -9,6 +9,7 @@
  #include <stddef.h>
  #include <stdint.h>
@@ -1159,7 +1169,7 @@ diff -ruN a/wlcpd/iap2_ident.h b/wlcpd/iap2_ident.h
  /* Build the whole control message (header included). Returns its length or -1 (overflow, empty mandatory string). */
 diff -ruN a/wlcpd/tests/test_evsoc.c b/wlcpd/tests/test_evsoc.c
 --- a/wlcpd/tests/test_evsoc.c	1970-01-01 01:00:00
-+++ b/wlcpd/tests/test_evsoc.c	2026-12-29 09:19:40
++++ b/wlcpd/tests/test_evsoc.c	2026-12-29 10:14:25
 @@ -0,0 +1,229 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later
 + * Host tests for the wlcpd EV status extension (evsoc_core/engine/live/wl, iap2_ident EV params). */
@@ -1391,8 +1401,8 @@ diff -ruN a/wlcpd/tests/test_evsoc.c b/wlcpd/tests/test_evsoc.c
 +    return fails ? 1 : 0;
 +}
 diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
---- a/wlcpd/wlcp_phase.c	2026-12-29 09:19:40
-+++ b/wlcpd/wlcp_phase.c	2026-12-29 09:19:40
+--- a/wlcpd/wlcp_phase.c	2026-12-29 10:14:25
++++ b/wlcpd/wlcp_phase.c	2026-12-29 10:14:25
 @@ -287,6 +287,13 @@
             !s->conf->recv_set && wlcp_loc_wanted(s->loc);
  }
@@ -1407,7 +1417,7 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
  static void send_ident(wlcp_session *s)
  {
      iap2_ident id;
-@@ -314,6 +321,19 @@
+@@ -314,6 +321,20 @@
          wlcp_conf_add_id(id.recv, &id.n_recv, WLCP_LOC_STOP_ID);
          wlcp_log(WL_INFO, "%s", "car gps: offered to the phone in the identification");
      }
@@ -1421,13 +1431,14 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
 +            wlcp_conf_add_id(id.recv, &id.n_recv, EVSOC_MSG_STATUS_STOP);
 +        }
 +        wlcp_log(WL_INFO, "%s", "EV status: offered to the phone in the identification");
++        evsoc_wl_note(&s->ev, s->transport == WLCP_TR_SESSION ? "ev_ident_offered transport=session" : "ev_ident_offered transport=bt");
 +    } else {
 +        s->ev_decl = 0;
 +    }
      /* wifi_component_name = @ssid: the wireless CarPlay component is named after the hotspot SSID (observed in a working
       * head-unit implementation). With wifi_source=uaputl it is read now; it is registered
       * with the log scrubber and never logged. A failed read keeps the configured name. */
-@@ -1358,6 +1378,17 @@
+@@ -1358,12 +1379,25 @@
      iap2_auth_result ar;
      wlcp_log(WL_DEBUG, "rx message 0x%04x, %u parameter bytes", m->id, (unsigned)m->params_len);
      switch (m->id) {
@@ -1445,7 +1456,15 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
      case IAP2_ID_START_IDENTIFICATION:
          send_ident(s);
          return;
-@@ -1374,6 +1405,13 @@
+     case IAP2_ID_IDENTIFICATION_ACCEPTED:
+         s->ident_ok = 1;
+         wlcp_log(WL_INFO, "IdentificationAccepted");
++        if (s->ev_decl)
++            evsoc_wl_note(&s->ev, s->transport == WLCP_TR_SESSION ? "ev_ident_accepted transport=session" : "ev_ident_accepted transport=bt");
+         state_write(s, "identified");
+         return;
+     case IAP2_ID_IDENTIFICATION_REJECTED:
+@@ -1374,6 +1408,14 @@
              send_ident(s);
              return;
          }
@@ -1453,13 +1472,14 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
 +            s->ev_refused = 1;
 +            s->ev_decl = 0;
 +            wlcp_log(WL_WARN, "%s", "EV status: identification rejected, sent again without it (off until the next restart)");
++            evsoc_wl_note(&s->ev, s->transport == WLCP_TR_SESSION ? "ev_ident_rejected transport=session" : "ev_ident_rejected transport=bt");
 +            send_ident(s);
 +            return;
 +        }
          /* the metadata trial (-m) adds the subscription ids to the identification: a rejection must not cost the Bluetooth to Wi-Fi
           * handover, so the identification is sent once more without them (not counted as a retry) and no subscription follows */
          if ((s->conf->send_subscriptions || rg_on(s) || np_on(s)) && !s->subs_dropped && !s->conf->sent_set && !s->conf->recv_set) {
-@@ -1572,6 +1610,9 @@
+@@ -1572,6 +1614,9 @@
      s->conf = c;
      s->signer = *signer;
      s->env = *env;
@@ -1469,7 +1489,7 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
      memset(&G_CHAN, 0, sizeof G_CHAN); /* a new daemon run (or test) starts without channel history */
  }
  
-@@ -1622,6 +1663,8 @@
+@@ -1622,6 +1667,8 @@
      s->phase = WP_CLOSED;
      s->close_reason = NULL;
      s->ident_ok = s->auth_ok = s->wifi_sent = s->avail_seen = s->start_sent = 0;
@@ -1478,7 +1498,7 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
      s->start_hold = s->start_resend_pending = s->start_resent = 0;
      s->start_resend_why = NULL;
      s->start_sent_at = 0;
-@@ -1865,6 +1908,16 @@
+@@ -1865,6 +1912,16 @@
          if (d >= 0 && (next < 0 || d < next))
              next = d;
      }
@@ -1495,7 +1515,7 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
      return next;
  }
  
-@@ -1893,6 +1946,8 @@
+@@ -1893,6 +1950,8 @@
          s->link_live = 0;
      }
      s->close_reason = NULL;
@@ -1505,8 +1525,8 @@ diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
      if (s->rg && s->transport == WLCP_TR_SESSION)
          wlcp_rg_end(s->rg, s->now); /* route state 0 once; latest.bin goes after the linger (wlcp_rg_poll) */
 diff -ruN a/wlcpd/wlcp_phase.h b/wlcpd/wlcp_phase.h
---- a/wlcpd/wlcp_phase.h	2026-12-29 09:19:40
-+++ b/wlcpd/wlcp_phase.h	2026-12-29 09:19:40
+--- a/wlcpd/wlcp_phase.h	2026-12-29 10:14:25
++++ b/wlcpd/wlcp_phase.h	2026-12-29 10:14:25
 @@ -22,6 +22,7 @@
  #include "iap2_link.h"
  #include "iap2_msg.h"
