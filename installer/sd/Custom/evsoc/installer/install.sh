@@ -89,6 +89,13 @@ valid_wlcpd_stock() {
     verify_file "$1" "$WLCPD_STOCK_SHA" && [ "$(size_of "$1")" = "$WLCPD_STOCK_SIZE" ]
 }
 
+# Active wlcpd is our EV build: either the current payload or the build recorded in wlcpd.ev (upgrade).
+active_wlcpd_is_ev() {
+    verify_file "$WLCPD" "$WLCPD_PAYLOAD_SHA" && return 0
+    [ -s "$WLCPD_MARKER" ] || return 1
+    verify_file "$WLCPD" "$(cat "$WLCPD_MARKER" 2>/dev/null)"
+}
+
 # Size via `ls -ln` + shell positional parameters (same method as MIB2
 # scripts; avoids wc/tr which are not present in the unit's minimal rootfs).
 size_of() {
@@ -191,7 +198,7 @@ if [ -e "$WLCPD" ]; then
         fi
         WLCPD_MODE=replace
         echo "wireless path: CarPlay Maps v1.7.3 stock wlcpd detected (EV wireless support enabled)"
-    elif verify_file "$WLCPD" "$WLCPD_PAYLOAD_SHA"; then
+    elif active_wlcpd_is_ev; then
         if [ -f "$WLCPD_BACKUP" ]; then
             valid_wlcpd_stock "$WLCPD_BACKUP" || fail EXISTING_WLCPD_BACKUP_HASH_MISMATCH
         elif [ -z "$SD_WLCPD_BACKUP" ] || ! valid_wlcpd_stock "$SD_WLCPD_BACKUP"; then

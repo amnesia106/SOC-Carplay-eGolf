@@ -364,6 +364,15 @@ check "wireless install lsd token 1" "$(awk 'index($0,"/mnt/app/evsoc/EvSocFeed.
 out=$(run_status "$R11"); rc=$?
 echo "$out" | grep -q 'wireless wlcpd: EV-PATCHED' && pass "status: wireless wlcpd EV-PATCHED" || fail "status wlcpd line missing: $out"
 echo "$out" | grep -q 'backup wlcpd: OK' && pass "status: wlcpd backup OK" || fail "status wlcpd backup missing: $out"
+# simulate an update from an older EV wlcpd build (marker records the old hash)
+printf 'older-ev-wlcpd-build\n' > "$WL11"
+printf '%s\n' "$(sha "$WL11")" > "$BASE11/wlcpd.ev"
+out=$(run_install "$R11" "$PAYLOAD" "$SD11"); rc=$?
+check "EV wlcpd upgrade exit 0" "$rc" "0"
+echo "$out" | grep -q 'EV wlcpd already active (update)' && pass "older EV wlcpd detected via marker" || fail "EV wlcpd upgrade output: $out"
+check "EV wlcpd upgrade replaces binary" "$(sha "$WL11")" "$WLCPD_PAYLOAD_SHA"
+check "EV wlcpd upgrade updates marker" "$(cat "$BASE11/wlcpd.ev" 2>/dev/null)" "$WLCPD_PAYLOAD_SHA"
+check "EV wlcpd upgrade keeps stock backup" "$(sha "$BASE11/backup/wlcpd.stock")" "$WLCPD_STOCK_SHA"
 out=$(run_detach "$R11"); rc=$?
 check "wireless detach exit 0" "$rc" "0"
 echo "$out" | grep -q 'wireless: stock wlcpd restored' && pass "detach restores stock wlcpd" || fail "detach wlcpd output: $out"

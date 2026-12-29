@@ -20,7 +20,7 @@ If the phone rejects an identification carrying the EV components, `wlcpd`
 sends it again without them so wireless CarPlay keeps working.
 
 The prebuilt binary is `installer/payload/wlcpd` (SHA-256
-`5ef71d4b6c1e35c071e6f87b6b1e7ad133debf40af9054a04759888afc0f001b`, 205 984
+`122b7966d4e18d9f274392fd2acfb4d44f8ca25660a1a87b3aa876c9364663ba`, 204 020
 bytes). The installer only replaces the exact CarPlay Maps v1.7.3 stock
 `wlcpd` (`62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`,
 187 108 bytes), backs it up in `/mnt/app/evsoc/backup/wlcpd.stock` and on the
