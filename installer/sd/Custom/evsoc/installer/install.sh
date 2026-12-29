@@ -1,7 +1,9 @@
 #!/bin/sh
-# MU1367 EV-status installer (cable CarPlay path, fail-closed).
-# Installs a preload hook + launcher wrapper over /mnt/app/armle/usr/sbin/mm-ipod.
-# Does NOT modify ipod-drvr-iap2.so, /mnt/system/etc/mm/iap2.cfg, lsd.sh or CarPlay Maps.
+# MU1367 EV-status installer (cable + CarPlay Maps v1.7.3 wireless path, fail-closed).
+# Installs a preload hook + launcher wrapper over /mnt/app/armle/usr/sbin/mm-ipod
+# and, when the exact CarPlay Maps v1.7.3 stock wlcpd is present, the EV-enabled
+# wlcpd for native wireless CarPlay. Does NOT modify ipod-drvr-iap2.so or
+# /mnt/system/etc/mm/iap2.cfg or CarPlay Maps files other than the backed-up wlcpd.
 #
 # Run on the unit (Green Menu/SSH) or from SD:
 #   /bin/ksh /path/to/installer/install.sh
@@ -29,12 +31,16 @@ DRIVER_SHA=0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85
 CFG_SHA=0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713
 STOCK_SHA=de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27
 STOCK_SIZE=40297
+WLCPD_STOCK_SHA=62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb
+WLCPD_STOCK_SIZE=187108
 if [ "$TEST" = 1 ]; then
     FW_SHA="${EVSOC_TEST_FW_SHA:-$FW_SHA}"
     DRIVER_SHA="${EVSOC_TEST_DRIVER_SHA:-$DRIVER_SHA}"
     CFG_SHA="${EVSOC_TEST_CFG_SHA:-$CFG_SHA}"
     STOCK_SHA="${EVSOC_TEST_STOCK_SHA:-$STOCK_SHA}"
     STOCK_SIZE="${EVSOC_TEST_STOCK_SIZE:-$STOCK_SIZE}"
+    WLCPD_STOCK_SHA="${EVSOC_TEST_WLCPD_STOCK_SHA:-$WLCPD_STOCK_SHA}"
+    WLCPD_STOCK_SIZE="${EVSOC_TEST_WLCPD_STOCK_SIZE:-$WLCPD_STOCK_SIZE}"
 fi
 
 APP="$R/mnt/app"
@@ -47,6 +53,10 @@ BASE="$APP/evsoc"
 BACKUP="$BASE/backup/mm-ipod.stock"
 LSD="$APP/eso/hmi/lsd/lsd.sh"
 LSD_BACKUP="$BASE/backup/lsd.sh.orig"
+WLCPD="$APP/wlcp/bt/wlcpd"
+WLCPD_BACKUP="$BASE/backup/wlcpd.stock"
+WLCPD_PRE="$BASE/backup/wlcpd.pre-install"
+WLCPD_MARKER="$BASE/wlcpd.ev"
 LIVE_JAR_TOKEN="/mnt/app/evsoc/EvSocFeed.jar:"
 VERIFY="${EVSOC_VERIFY_BIN:-$PAYLOAD/evsoc_verify}"
 
@@ -54,6 +64,8 @@ BASE_EXISTED=0
 [ -d "$BASE" ] && BASE_EXISTED=1
 TOUCHED=0
 TOUCHED_LSD=0
+TOUCHED_WLCPD=0
+WLCPD_MODE=skip
 LSD_PRE="$BASE/backup/lsd.sh.pre-install"
 
 # SD volume for an additional off-device backup of the stock mm-ipod.
@@ -64,11 +76,17 @@ if [ -z "$SDVOL" ]; then
     esac
 fi
 SD_BACKUP=""
+SD_WLCPD_BACKUP=""
 [ -n "$SDVOL" ] && SD_BACKUP="$SDVOL/Log/evsoc/mm-ipod.stock.backup"
+[ -n "$SDVOL" ] && SD_WLCPD_BACKUP="$SDVOL/Log/evsoc/wlcpd.stock.backup"
 
 verify_file() {
     [ -f "$1" ] || return 1
     "$VERIFY" sha256 "$1" "$2" >/dev/null 2>&1
+}
+
+valid_wlcpd_stock() {
+    verify_file "$1" "$WLCPD_STOCK_SHA" && [ "$(size_of "$1")" = "$WLCPD_STOCK_SIZE" ]
 }
 
 # Size via `ls -ln` + shell positional parameters (same method as MIB2
@@ -114,6 +132,16 @@ rollback() {
         fi
     fi
     rm -f "$LSD_PRE" "$LSD_PRE.evsoc-new" 2>/dev/null || true
+    if [ "$TOUCHED_WLCPD" = 1 ] && [ -f "$WLCPD_PRE" ] && [ -f "$WLCPD" ]; then
+        if cp "$WLCPD_PRE" "$WLCPD.evsoc-rollback" &&
+           chmod 755 "$WLCPD.evsoc-rollback" &&
+           mv "$WLCPD.evsoc-rollback" "$WLCPD"; then
+            echo "EVSOC_WLCPD_ROLLBACK_OK"
+        else
+            echo "EVSOC_WLCPD_ROLLBACK_FAILED_USE=$WLCPD_PRE"
+        fi
+    fi
+    rm -f "$WLCPD_PRE" "$WLCPD_PRE.evsoc-new" "$WLCPD.evsoc-rollback" 2>/dev/null || true
     if [ "$TOUCHED" = 1 ] && [ -f "$BACKUP" ]; then
         if cp "$BACKUP" "$MMIPOD.evsoc-rollback" &&
            chmod 755 "$MMIPOD.evsoc-rollback" &&
@@ -144,7 +172,7 @@ if [ "$TEST" != 1 ]; then
     # entry and verify its digest with itself is impossible, so record it in output.
     echo "evsoc_verify manifest sha256=$(payload_sum evsoc_verify)"
 fi
-for f in libev_mu1367.so mm-ipod evsoc_verify EvSocFeed.jar iap2.cfg ev.conf; do
+for f in libev_mu1367.so mm-ipod evsoc_verify EvSocFeed.jar iap2.cfg ev.conf wlcpd; do
     sum=$(payload_sum "$f")
     [ "$sum" != "MISSING" ] || fail "PAYLOAD_NOT_IN_MANIFEST_$f"
     verify_file "$PAYLOAD/$f" "$sum" || fail "PAYLOAD_HASH_MISMATCH_$f"
@@ -154,6 +182,31 @@ verify_file "$IFS_JXE" "$FW_SHA" || fail EXACT_MU1367_FIRMWARE_REQUIRED
 verify_file "$DRIVER" "$DRIVER_SHA" || fail CARPLAY_MAPS_DRIVER_0CA39135_REQUIRED
 verify_file "$SYS_CFG" "$CFG_SHA" || fail CARPLAY_MAPS_IAP2_CFG_0D412934_REQUIRED
 lsd_layout_ok "$LSD" || fail LSD_SH_LAYOUT_UNSUPPORTED
+
+WLCPD_PAYLOAD_SHA=$(payload_sum wlcpd)
+if [ -e "$WLCPD" ]; then
+    if valid_wlcpd_stock "$WLCPD"; then
+        if [ -f "$WLCPD_BACKUP" ] && ! valid_wlcpd_stock "$WLCPD_BACKUP"; then
+            fail EXISTING_WLCPD_BACKUP_HASH_MISMATCH
+        fi
+        WLCPD_MODE=replace
+        echo "wireless path: CarPlay Maps v1.7.3 stock wlcpd detected (EV wireless support enabled)"
+    elif verify_file "$WLCPD" "$WLCPD_PAYLOAD_SHA"; then
+        if [ -f "$WLCPD_BACKUP" ]; then
+            valid_wlcpd_stock "$WLCPD_BACKUP" || fail EXISTING_WLCPD_BACKUP_HASH_MISMATCH
+        elif [ -z "$SD_WLCPD_BACKUP" ] || ! valid_wlcpd_stock "$SD_WLCPD_BACKUP"; then
+            fail EXISTING_WLCPD_BACKUP_MISSING
+        fi
+        WLCPD_MODE=replace
+        echo "wireless path: EV wlcpd already active (update)"
+    else
+        echo "WARN: /mnt/app/wlcp/bt/wlcpd differs from supported v1.7.3 stock hash; wireless EV support skipped (cable-only)"
+        WLCPD_MODE=skip
+    fi
+else
+    echo "wireless path: no CarPlay Maps wireless layer wlcpd found (cable-only)"
+fi
+echo "wlcpd payload sha256=$WLCPD_PAYLOAD_SHA"
 
 if [ -f "$BACKUP" ]; then
     # Update/reinstall over an existing EV-status installation: the saved stock
@@ -199,12 +252,47 @@ if [ -n "$SDVOL" ] && [ -d "$SDVOL" ]; then
     fi
 fi
 
+# Wireless path: prepare the verified stock wlcpd backup (in-car first, SD rescue).
+if [ "$WLCPD_MODE" = replace ]; then
+    if ! valid_wlcpd_stock "$WLCPD_BACKUP" 2>/dev/null; then
+        if [ -f "$WLCPD_BACKUP" ]; then
+            fail WLCPD_BACKUP_HASH_MISMATCH
+        fi
+        if [ -n "$SD_WLCPD_BACKUP" ] && valid_wlcpd_stock "$SD_WLCPD_BACKUP"; then
+            cp "$SD_WLCPD_BACKUP" "$WLCPD_BACKUP.evsoc-new" || fail WLCPD_BACKUP_RESCUE_COPY
+            chmod 755 "$WLCPD_BACKUP.evsoc-new" || fail WLCPD_BACKUP_RESCUE_CHMOD
+            valid_wlcpd_stock "$WLCPD_BACKUP.evsoc-new" || fail WLCPD_BACKUP_RESCUE_VERIFY
+            mv "$WLCPD_BACKUP.evsoc-new" "$WLCPD_BACKUP" || fail WLCPD_BACKUP_RESCUE_ACTIVATE
+            echo "using off-device SD backup for stock wlcpd: $SD_WLCPD_BACKUP"
+        else
+            valid_wlcpd_stock "$WLCPD" || fail WLCPD_STOCK_REQUIRED_FOR_BACKUP
+            cp "$WLCPD" "$WLCPD_BACKUP.evsoc-new" || fail WLCPD_BACKUP_COPY
+            chmod 755 "$WLCPD_BACKUP.evsoc-new" || fail WLCPD_BACKUP_CHMOD
+            valid_wlcpd_stock "$WLCPD_BACKUP.evsoc-new" || fail WLCPD_BACKUP_VERIFY
+            mv "$WLCPD_BACKUP.evsoc-new" "$WLCPD_BACKUP" || fail WLCPD_BACKUP_ACTIVATE
+        fi
+    fi
+    valid_wlcpd_stock "$WLCPD_BACKUP" || fail WLCPD_BACKUP_FINAL_VERIFY
+    if [ -n "$SDVOL" ] && [ -d "$SDVOL" ]; then
+        SD_BDIR="$SDVOL/Log/evsoc"
+        if mkdir -p "$SD_BDIR" 2>/dev/null &&
+           cp "$WLCPD_BACKUP" "$SD_BDIR/.wlcpd.stock.backup.evsoc-new" &&
+           valid_wlcpd_stock "$SD_BDIR/.wlcpd.stock.backup.evsoc-new" &&
+           mv "$SD_BDIR/.wlcpd.stock.backup.evsoc-new" "$SD_BDIR/wlcpd.stock.backup"; then
+            echo "off-device backup: $SD_BDIR/wlcpd.stock.backup"
+        else
+            rm -f "$SD_BDIR/.wlcpd.stock.backup.evsoc-new" 2>/dev/null || true
+            echo "WARN: could not write off-device wlcpd backup to $SD_BDIR (continuing)"
+        fi
+    fi
+fi
+
 # Install payload files into /mnt/app/evsoc with temp + verify + rename.
-for f in libev_mu1367.so mm-ipod evsoc_verify EvSocFeed.jar iap2.cfg ev.conf; do
+for f in libev_mu1367.so mm-ipod evsoc_verify EvSocFeed.jar iap2.cfg ev.conf wlcpd; do
     sum=$(payload_sum "$f")
     cp "$PAYLOAD/$f" "$BASE/$f.evsoc-new" || fail "COPY_$f"
     case "$f" in
-        libev_mu1367.so|mm-ipod|evsoc_verify) chmod 755 "$BASE/$f.evsoc-new" || fail "CHMOD_$f" ;;
+        libev_mu1367.so|mm-ipod|evsoc_verify|wlcpd) chmod 755 "$BASE/$f.evsoc-new" || fail "CHMOD_$f" ;;
         *) chmod 644 "$BASE/$f.evsoc-new" || fail "CHMOD_$f" ;;
     esac
     verify_file "$BASE/$f.evsoc-new" "$sum" || fail "INSTALLED_HASH_$f"
@@ -212,6 +300,23 @@ for f in libev_mu1367.so mm-ipod evsoc_verify EvSocFeed.jar iap2.cfg ev.conf; do
 done
 cp "$PAYLOAD/SHA256SUMS" "$BASE/SHA256SUMS.evsoc-new" || fail COPY_MANIFEST
 mv "$BASE/SHA256SUMS.evsoc-new" "$BASE/SHA256SUMS" || fail ACTIVATE_MANIFEST
+
+# Wireless path: snapshot the current active wlcpd and activate the EV build.
+if [ "$WLCPD_MODE" = replace ]; then
+    cp "$WLCPD" "$WLCPD_PRE.evsoc-new" || fail WLCPD_SNAPSHOT_COPY
+    chmod 755 "$WLCPD_PRE.evsoc-new" || fail WLCPD_SNAPSHOT_CHMOD
+    mv "$WLCPD_PRE.evsoc-new" "$WLCPD_PRE" || fail WLCPD_SNAPSHOT_ACTIVATE
+    cp "$BASE/wlcpd" "$WLCPD.evsoc-new" || fail WLCPD_COPY
+    chmod 755 "$WLCPD.evsoc-new" || fail WLCPD_CHMOD
+    verify_file "$WLCPD.evsoc-new" "$WLCPD_PAYLOAD_SHA" || fail WLCPD_HASH
+    mv "$WLCPD.evsoc-new" "$WLCPD" || fail WLCPD_ACTIVATE
+    verify_file "$WLCPD" "$WLCPD_PAYLOAD_SHA" || fail WLCPD_FINAL_VERIFY
+    TOUCHED_WLCPD=1
+    echo "$WLCPD_PAYLOAD_SHA" > "$WLCPD_MARKER" || fail WLCPD_MARKER_WRITE
+    echo "wireless EV: installed $WLCPD (stock backup: $WLCPD_BACKUP)"
+else
+    rm -f "$WLCPD_MARKER" 2>/dev/null || true
+fi
 
 # Live feed: add EvSocFeed.jar to the HMI boot classpath prepend list in lsd.sh.
 # Back up the current (tokenless) lsd.sh, patch only the single BOOTCLASSPATH
@@ -271,7 +376,11 @@ verify_file "$MMIPOD" "$(payload_sum mm-ipod)" || fail ACTIVE_LAUNCHER_FINAL_VER
 verify_file "$SYS_CFG" "$CFG_SHA" || fail SYSTEM_CFG_UNEXPECTEDLY_CHANGED
 verify_file "$DRIVER" "$DRIVER_SHA" || fail DRIVER_UNEXPECTEDLY_CHANGED
 lsd_layout_ok "$LSD" || fail LSD_FINAL_VERIFY
-rm -f "$LSD_PRE" "$LSD_PRE.evsoc-new" 2>/dev/null || true
+if [ "$WLCPD_MODE" = replace ]; then
+    verify_file "$WLCPD" "$WLCPD_PAYLOAD_SHA" || fail WLCPD_FINAL_VERIFY
+    valid_wlcpd_stock "$WLCPD_BACKUP" || fail WLCPD_BACKUP_FINAL_VERIFY
+fi
+rm -f "$LSD_PRE" "$LSD_PRE.evsoc-new" "$WLCPD_PRE" "$WLCPD_PRE.evsoc-new" 2>/dev/null || true
 
 if [ "$TEST" != 1 ]; then
     sync
@@ -284,6 +393,11 @@ echo "  launcher:  $MMIPOD (backup: $BACKUP)"
 echo "  live feed: $BASE/EvSocFeed.jar (lsd.sh prepend; backup: $LSD_BACKUP)"
 echo "  config:    $BASE/iap2.cfg (system cfg untouched)"
 echo "  values:    $BASE/ev.conf"
+if [ "$WLCPD_MODE" = replace ]; then
+    echo "  wireless:  $WLCPD (EV wlcpd; stock backup: $WLCPD_BACKUP)"
+else
+    echo "  wireless:  unchanged (cable/SmartDongle EV status only)"
+fi
 echo "  log:       /dev/shmem/evsoc.log"
 echo "  disable:   touch $BASE/disable"
 echo "  NEXT: reboot, connect iPhone via USB cable or CarPlay SmartDongle"

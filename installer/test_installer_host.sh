@@ -28,11 +28,18 @@ cp "$VERIFY" "$PAYLOAD/evsoc_verify"
 printf 'dummy-hook-library-for-host-test\n' > "$PAYLOAD/libev_mu1367.so"
 printf 'dummy-launcher-binary-for-host-test\n' > "$PAYLOAD/mm-ipod"
 printf 'dummy-livefeed-jar-for-host-test\n' > "$PAYLOAD/EvSocFeed.jar"
+printf 'dummy-ev-wireless-wlcpd-binary-for-host-test\n' > "$PAYLOAD/wlcpd"
 cp "$HERE/payload/iap2.cfg" "$PAYLOAD/iap2.cfg"
 cp "$HOOK/config/ev.conf.example" "$PAYLOAD/ev.conf"
-chmod 755 "$PAYLOAD/evsoc_verify" "$PAYLOAD/libev_mu1367.so" "$PAYLOAD/mm-ipod"
+chmod 755 "$PAYLOAD/evsoc_verify" "$PAYLOAD/libev_mu1367.so" "$PAYLOAD/mm-ipod" "$PAYLOAD/wlcpd"
 chmod 644 "$PAYLOAD/EvSocFeed.jar"
-( cd "$PAYLOAD" && shasum -a 256 libev_mu1367.so mm-ipod evsoc_verify EvSocFeed.jar iap2.cfg ev.conf > SHA256SUMS ) || exit 1
+( cd "$PAYLOAD" && shasum -a 256 libev_mu1367.so mm-ipod evsoc_verify wlcpd EvSocFeed.jar iap2.cfg ev.conf > SHA256SUMS ) || exit 1
+
+# fixture stock wlcpd for the optional wireless path tests
+printf 'fake-stock-wlcpd-v1.7.3-for-host-test\n' > "$WORK/wlcpd.stock.orig"
+WLCPD_STOCK_SHA=$(sha "$WORK/wlcpd.stock.orig")
+WLCPD_STOCK_SIZE=$(size "$WORK/wlcpd.stock.orig")
+WLCPD_PAYLOAD_SHA=$(sha "$PAYLOAD/wlcpd")
 
 # ---- fixture root --------------------------------------------------------
 make_root() {
@@ -56,24 +63,28 @@ run_install() {
     EVSOC_TEST_FW_SHA="$FW_SHA" EVSOC_TEST_DRIVER_SHA="$DRIVER_SHA" \
     EVSOC_TEST_CFG_SHA="$CFG_SHA" EVSOC_TEST_STOCK_SHA="$STOCK_SHA" \
     EVSOC_TEST_STOCK_SIZE="$STOCK_SIZE" EVSOC_VERIFY_BIN="$VERIFY" \
+    EVSOC_TEST_WLCPD_STOCK_SHA="$WLCPD_STOCK_SHA" EVSOC_TEST_WLCPD_STOCK_SIZE="$WLCPD_STOCK_SIZE" \
     sh "$HERE/install.sh" 2>&1
 }
 
 run_uninstall() {
     EVSOC_TEST_ROOT="$1" EVSOC_SD_VOL="${2-$FAKE_SD}" EVSOC_TEST_STOCK_SHA="$STOCK_SHA" \
     EVSOC_TEST_STOCK_SIZE="$STOCK_SIZE" EVSOC_VERIFY_BIN="$VERIFY" \
+    EVSOC_TEST_WLCPD_STOCK_SHA="$WLCPD_STOCK_SHA" EVSOC_TEST_WLCPD_STOCK_SIZE="$WLCPD_STOCK_SIZE" \
     sh "$HERE/uninstall.sh" 2>&1
 }
 
 run_status() {
     EVSOC_TEST_ROOT="$1" EVSOC_TEST_STOCK_SHA="$STOCK_SHA" \
     EVSOC_TEST_DRIVER_SHA="$DRIVER_SHA" EVSOC_TEST_CFG_SHA="$CFG_SHA" \
+    EVSOC_TEST_WLCPD_STOCK_SHA="$WLCPD_STOCK_SHA" \
     EVSOC_VERIFY_BIN="$VERIFY" sh "$HERE/status.sh" 2>&1
 }
 
 run_detach() {
     EVSOC_TEST_ROOT="$1" EVSOC_TEST_STOCK_SHA="$STOCK_SHA" \
     EVSOC_TEST_DRIVER_SHA="$DRIVER_SHA" EVSOC_TEST_CFG_SHA="$CFG_SHA" \
+    EVSOC_TEST_WLCPD_STOCK_SHA="$WLCPD_STOCK_SHA" EVSOC_TEST_WLCPD_STOCK_SIZE="$WLCPD_STOCK_SIZE" \
     EVSOC_VERIFY_BIN="$VERIFY" sh "$HERE/detach.sh" 2>&1
 }
 
@@ -317,6 +328,81 @@ out=$(run_detach "$R10"); rc=$?
 check "detach broken lsd.sh refused" "$rc" "1"
 echo "$out" | grep -q 'EVSOC_DETACH_FAIL=LSD_SH_LAYOUT_UNSUPPORTED' && pass "detach broken layout reason reported" || fail "detach broken layout output: $out"
 check "detach broken layout: lsd.sh untouched" "$(sha "$LSD10")" "$(sha "$WORK/lsd10.before")"
+
+# ==== test 11: wireless wlcpd install, detach, reattach, uninstall ========
+R11="$WORK/root11"
+SD11="$WORK/sd11"
+mkdir -p "$SD11"
+make_root "$R11"
+mkdir -p "$R11/mnt/app/wlcp/bt"
+cp "$WORK/wlcpd.stock.orig" "$R11/mnt/app/wlcp/bt/wlcpd"
+cp "$R11/mnt/app/eso/hmi/lsd/lsd.sh" "$WORK/lsd11.orig"
+cp "$R11/mnt/app/armle/usr/sbin/mm-ipod" "$WORK/stock11.orig"
+BASE11="$R11/mnt/app/evsoc"
+LSD11="$R11/mnt/app/eso/hmi/lsd/lsd.sh"
+WL11="$R11/mnt/app/wlcp/bt/wlcpd"
+MM11="$R11/mnt/app/armle/usr/sbin/mm-ipod"
+OWR11="$R11/mnt/app/carplay-mu1367-openwl-s2"
+mkdir -p "$OWR11"
+cat > "$OWR11/control.sh" <<'EOS'
+#!/bin/ksh
+ k08) echo "$M/mnt/app/wlcp/bt/wlcpd";;
+ k19) echo "$M/mnt/app/eso/hmi/lsd/lsd.sh";;
+EOS
+{
+    printf 'k08 %s\n' "$WLCPD_STOCK_SHA"
+    printf 'k19 %s\n' "$(sha "$WORK/lsd11.orig")"
+} > "$OWR11/installed.index"
+out=$(run_install "$R11" "$PAYLOAD" "$SD11"); rc=$?
+check "root11 wireless install exit 0" "$rc" "0"
+echo "$out" | grep -q 'wireless path: CarPlay Maps v1.7.3 stock wlcpd detected' && pass "wireless stock wlcpd detected" || fail "wireless detect output: $out"
+echo "$out" | grep -q 'wireless EV: installed' && pass "wireless EV wlcpd installed" || fail "wireless install line missing: $out"
+check "active wlcpd is EV payload" "$(sha "$WL11")" "$WLCPD_PAYLOAD_SHA"
+check "in-car wlcpd backup is stock" "$(sha "$BASE11/backup/wlcpd.stock")" "$WLCPD_STOCK_SHA"
+check "SD wlcpd backup is stock" "$(sha "$SD11/Log/evsoc/wlcpd.stock.backup" 2>/dev/null)" "$WLCPD_STOCK_SHA"
+check "wireless install lsd token 1" "$(awk 'index($0,"/mnt/app/evsoc/EvSocFeed.jar:")>0{n++} END{print n+0}' "$LSD11")" "1"
+out=$(run_status "$R11"); rc=$?
+echo "$out" | grep -q 'wireless wlcpd: EV-PATCHED' && pass "status: wireless wlcpd EV-PATCHED" || fail "status wlcpd line missing: $out"
+echo "$out" | grep -q 'backup wlcpd: OK' && pass "status: wlcpd backup OK" || fail "status wlcpd backup missing: $out"
+out=$(run_detach "$R11"); rc=$?
+check "wireless detach exit 0" "$rc" "0"
+echo "$out" | grep -q 'wireless: stock wlcpd restored' && pass "detach restores stock wlcpd" || fail "detach wlcpd output: $out"
+echo "$out" | grep -q 'receipt check: restored wlcpd matches' && pass "detach checks wlcpd receipt" || fail "detach wlcpd receipt line missing: $out"
+check "detached active wlcpd is stock" "$(sha "$WL11")" "$WLCPD_STOCK_SHA"
+check "detached lsd equals orig" "$(sha "$LSD11")" "$(sha "$WORK/lsd11.orig")"
+check "detach keeps evsoc state" "$(cat "$BASE11/state" 2>/dev/null)" "installed"
+out=$(run_detach "$R11"); rc=$?
+check "second wireless detach exit 0" "$rc" "0"
+echo "$out" | grep -q 'EVSOC_DETACH_NOTHING_TO_DO' && pass "second wireless detach is a no-op" || fail "second detach output: $out"
+# simulate CarPlay Maps v1.7.3 update replacing lsd.sh, then reattach
+cp "$WORK/lsd8.v173base" "$LSD11"
+out=$(run_install "$R11" "$PAYLOAD" "$SD11"); rc=$?
+check "wireless reattach exit 0" "$rc" "0"
+echo "$out" | grep -q 'wireless EV: installed' && pass "reattach reinstalls EV wlcpd" || fail "reattach wlcpd line missing: $out"
+check "reattach active wlcpd is EV payload" "$(sha "$WL11")" "$WLCPD_PAYLOAD_SHA"
+check "reattach keeps stock wlcpd backup" "$(sha "$BASE11/backup/wlcpd.stock")" "$WLCPD_STOCK_SHA"
+out=$(run_uninstall "$R11" "$SD11"); rc=$?
+check "wireless uninstall exit 0" "$rc" "0"
+echo "$out" | grep -q 'wireless wlcpd restored to stock' && pass "uninstall restores stock wlcpd" || fail "uninstall wlcpd output: $out"
+check "uninstall active wlcpd is stock" "$(sha "$WL11")" "$WLCPD_STOCK_SHA"
+check "uninstall stock mm-ipod restored (wireless)" "$(sha "$MM11")" "$(sha "$WORK/stock11.orig")"
+[ -d "$BASE11" ] && fail "wireless uninstall: evsoc dir still present" || pass "wireless uninstall removes evsoc dir"
+
+# ==== test 12: unknown wlcpd is preserved and wireless support skipped =====
+R12="$WORK/root12"
+make_root "$R12"
+mkdir -p "$R12/mnt/app/wlcp/bt"
+printf 'some-other-wlcpd-version\n' > "$R12/mnt/app/wlcp/bt/wlcpd"
+cp "$R12/mnt/app/wlcp/bt/wlcpd" "$WORK/wlcpd12.orig"
+LSD12="$R12/mnt/app/eso/hmi/lsd/lsd.sh"
+out=$(run_install "$R12"); rc=$?
+check "unknown wlcpd install exit 0" "$rc" "0"
+echo "$out" | grep -q 'wireless EV support skipped' && pass "unknown wlcpd skipped with warning" || fail "unknown wlcpd output: $out"
+check "unknown wlcpd left untouched" "$(sha "$R12/mnt/app/wlcp/bt/wlcpd")" "$(sha "$WORK/wlcpd12.orig")"
+check "unknown wlcpd still installs cable hook" "$(awk 'index($0,"/mnt/app/evsoc/EvSocFeed.jar:")>0{n++} END{print n+0}' "$LSD12")" "1"
+out=$(run_uninstall "$R12"); rc=$?
+check "unknown wlcpd uninstall exit 0" "$rc" "0"
+check "unknown wlcpd untouched after uninstall" "$(sha "$R12/mnt/app/wlcp/bt/wlcpd")" "$(sha "$WORK/wlcpd12.orig")"
 
 grep -q 'mount -uw /mnt/app' "$HERE/detach.sh" && pass "detach remounts /mnt/app writable" || fail "detach misses mount -uw /mnt/app"
 grep -q 'mount -ur /mnt/app' "$HERE/detach.sh" && pass "detach remounts /mnt/app read-only again" || fail "detach misses mount -ur /mnt/app"

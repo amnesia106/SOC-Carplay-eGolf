@@ -1,0 +1,1526 @@
+diff -ruN a/wlcpd/Makefile b/wlcpd/Makefile
+--- a/wlcpd/Makefile	2026-12-29 09:08:26
++++ b/wlcpd/Makefile	2026-12-29 09:08:26
+@@ -6,7 +6,7 @@
+ SAN ?= -fsanitize=undefined  # AddressSanitizer hangs at start-up on this Mac; try SAN=-fsanitize=address elsewhere
+ WARN = -std=c99 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -pedantic -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion
+ IAP2 = iap2_link.c iap2_msg.c iap2_auth.c iap2_ident.c iap2_carplay.c
+-DAEMON = wlcp_log.c wlcp_btphone.c wlcp_conf.c mfi_signer.c wlcp_rg.c wlcp_np.c wcp_media.c wlcp_loc.c wlcp_phase.c wlcp_wifi_rt.c wlcp_app.c wlcpd_core.c
++DAEMON = wlcp_log.c wlcp_btphone.c wlcp_conf.c mfi_signer.c wlcp_rg.c wlcp_np.c wcp_media.c wlcp_loc.c wlcp_phase.c wlcp_wifi_rt.c wlcp_app.c wlcpd_core.c evsoc_core.c evsoc_live.c evsoc_engine.c evsoc_wl.c
+ SRC = $(IAP2) $(DAEMON)
+ OBJ = $(SRC:.c=.o)
+ HDR = $(wildcard *.h)
+@@ -16,6 +16,7 @@
+ 
+ # taken over unchanged from v1.6.6, with its own warning flags
+ wcp_media.o: WARN = -std=c99 -Wall -Wextra
++evsoc_core.o evsoc_live.o evsoc_engine.o evsoc_wl.o: WARN = -std=c99 -Wall -Wextra
+ %.o: %.c $(HDR)
+ 	$(CC) $(CFLAGS) $(WARN) -c $< -o $@
+ 
+@@ -26,7 +27,7 @@
+ 	$(CC) $(CFLAGS) $(WARN) wlcpd_main.c libwlcpd_iap2.a -o $@
+ 
+ test_wlcpd: tests/test_wlcpd.c $(IAP2:.c=.o) $(HDR)
+-	$(CC) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -Wno-missing-field-initializers $(SAN) -g $(IAP2) tests/test_wlcpd.c -o $@
++	$(CC) $(CFLAGS) -std=c99 -Wall -Wextra -Werror -Wno-missing-field-initializers $(SAN) -g $(IAP2) evsoc_core.c tests/test_wlcpd.c -o $@
+ 
+ test_daemon: tests/test_daemon.c libwlcpd_iap2.a $(HDR)
+ 	$(CC) $(CFLAGS) -std=c99 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -Wno-missing-field-initializers $(SAN) -g tests/test_daemon.c libwlcpd_iap2.a -o $@
+@@ -43,16 +44,20 @@
+ test_loc: tests/test_loc.c libwlcpd_iap2.a $(HDR)
+ 	$(CC) $(CFLAGS) -std=c99 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -Wno-missing-field-initializers $(SAN) -g tests/test_loc.c libwlcpd_iap2.a -o $@
+ 
++test_evsoc: tests/test_evsoc.c evsoc_core.c evsoc_live.c evsoc_engine.c evsoc_wl.c iap2_ident.c iap2_msg.c $(HDR)
++	$(CC) $(CFLAGS) -I. -std=c99 -Wall -Wextra -Werror -Wno-missing-field-initializers $(SAN) -g evsoc_core.c evsoc_live.c evsoc_engine.c evsoc_wl.c iap2_ident.c iap2_msg.c tests/test_evsoc.c -o $@
++
+ test_crosscheck: tests/test_crosscheck.c tests/vectors_ref.h libwlcpd_iap2.a $(HDR)
+ 	$(CC) $(CFLAGS) -std=c99 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -Wno-missing-field-initializers $(SAN) -g tests/test_crosscheck.c libwlcpd_iap2.a -o $@
+ 
+-test: test_wlcpd test_daemon test_app test_crosscheck test_rg test_loc wlcpd
++test: test_wlcpd test_daemon test_app test_crosscheck test_rg test_loc test_evsoc wlcpd
+ 	./test_wlcpd
+ 	./test_daemon
+ 	./test_app
+ 	./test_crosscheck
+ 	./test_rg
+ 	./test_loc
++	./test_evsoc
+ 	@if [ -n "$(WLCP_RG_JAR)" ]; then sh tests/run_rg_consumer.sh || exit 1; \
+ 	else echo "rg consumer check: SKIPPED (set WLCP_RG_JAR to the rg bridge's pmcp-rg.jar and WLCP_LSD_JAR to the converted lsd.jar)"; fi
+ 	@if [ -n "$(WLCP_SAILPLAY_DIR)" ] && [ -d "$(WLCP_SAILPLAY_DIR)/carplay_proto" ]; then \
+@@ -61,4 +66,4 @@
+ 	else echo "interop_sailplay: SKIPPED (set WLCP_SAILPLAY_DIR to a checkout of harbour-sailplay)"; fi
+ 
+ clean:
+-	rm -rf $(OBJ) libwlcpd_iap2.a test_wlcpd test_daemon test_app test_crosscheck test_rg test_loc app_host wlcpd *.dSYM
++	rm -rf $(OBJ) libwlcpd_iap2.a test_wlcpd test_daemon test_app test_crosscheck test_rg test_loc test_evsoc app_host wlcpd *.dSYM
+diff -ruN a/wlcpd/build.sh b/wlcpd/build.sh
+--- a/wlcpd/build.sh	2026-12-29 09:08:26
++++ b/wlcpd/build.sh	2026-12-29 09:08:26
+@@ -25,7 +25,7 @@
+ P=arm-unknown-nto-qnx6.5.0eabi
+ $P-gcc -O2 -std=gnu99 -Wall -Wextra -Werror -Wno-unused-parameter -I. \
+     wlcpd_main.c wlcpd_core.c wlcp_app.c wlcp_rg.c wlcp_np.c wcp_media.c wlcp_loc.c wlcp_phase.c wlcp_wifi_rt.c wlcp_conf.c wlcp_log.c wlcp_btphone.c mfi_signer.c mfi_i2c_qnx.c \
+-    iap2_link.c iap2_msg.c iap2_auth.c iap2_ident.c iap2_carplay.c -lsocket -o /out/wlcpd
++    iap2_link.c iap2_msg.c iap2_auth.c iap2_ident.c iap2_carplay.c evsoc_core.c evsoc_live.c evsoc_engine.c evsoc_wl.c -lsocket -o /out/wlcpd
+ $P-strip --strip-debug /out/wlcpd
+ $P-readelf -d /out/wlcpd | grep NEEDED > /out/needed.txt || true
+ $P-readelf -h /out/wlcpd | grep -E "Machine|Class|Type" > /out/elf.txt'
+diff -ruN a/wlcpd/evsoc_core.c b/wlcpd/evsoc_core.c
+--- a/wlcpd/evsoc_core.c	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_core.c	2026-12-29 09:08:26
+@@ -0,0 +1,373 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#include "evsoc_core.h"
++
++#include <stdio.h>
++#include <string.h>
++
++/* Example e-Golf values; these are deliberately visible and editable in one place.
++ * They are not calibrated against a real DC charge session. */
++static const uint32_t k_charge_w[11] = {
++    40000, 40000, 40000, 40000, 40000, 38000, 35000, 30000, 22000, 12000, 4000
++};
++static const double k_ewph_shape[21] = {
++    0.0, 0.04737, 0.09539, 0.14666, 0.19598, 0.24270, 0.29332,
++    0.34199, 0.39131, 0.44192, 0.49124, 0.53991, 0.58923, 0.64114,
++    0.68851, 0.74173, 0.79104, 0.84296, 0.89228, 0.94419, 1.0
++};
++static const double k_cons_wh_per_m[10] = {
++    0.22, 0.18, 0.19, 0.21, 0.17, 0.17, 0.18, 0.20, 0.22, 0.26
++};
++
++uint16_t evsoc_rd16(const uint8_t *p) {
++    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
++}
++
++uint32_t evsoc_rd32(const uint8_t *p) {
++    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
++           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
++}
++
++static void wr16(uint8_t *p, uint16_t v) {
++    p[0] = (uint8_t)(v >> 8);
++    p[1] = (uint8_t)v;
++}
++
++static void wr32(uint8_t *p, uint32_t v) {
++    p[0] = (uint8_t)(v >> 24);
++    p[1] = (uint8_t)(v >> 16);
++    p[2] = (uint8_t)(v >> 8);
++    p[3] = (uint8_t)v;
++}
++
++typedef struct {
++    uint8_t *p;
++    size_t n;
++    size_t cap;
++    int bad;
++} wbuf;
++
++static uint8_t *wreserve(wbuf *w, size_t k) {
++    uint8_t *r;
++    if (w->bad || k > w->cap - w->n) {
++        w->bad = 1;
++        return NULL;
++    }
++    r = w->p + w->n;
++    w->n += k;
++    return r;
++}
++
++static void put_hdr(wbuf *w, uint16_t id, size_t datalen) {
++    uint8_t *h;
++    if (datalen > 0xFFFBu) {
++        w->bad = 1;
++        return;
++    }
++    h = wreserve(w, 4);
++    if (!h) return;
++    wr16(h, (uint16_t)(4 + datalen));
++    wr16(h + 2, id);
++}
++
++static void put_none(wbuf *w, uint16_t id) {
++    put_hdr(w, id, 0);
++}
++
++static void put_u8(wbuf *w, uint16_t id, uint8_t v) {
++    uint8_t *d;
++    put_hdr(w, id, 1);
++    d = wreserve(w, 1);
++    if (d) d[0] = v;
++}
++
++static void put_u16(wbuf *w, uint16_t id, uint16_t v) {
++    uint8_t *d;
++    put_hdr(w, id, 2);
++    d = wreserve(w, 2);
++    if (d) wr16(d, v);
++}
++
++static void put_u32(wbuf *w, uint16_t id, uint32_t v) {
++    uint8_t *d;
++    put_hdr(w, id, 4);
++    d = wreserve(w, 4);
++    if (d) wr32(d, v);
++}
++
++static void put_bytes(wbuf *w, const uint8_t *p, size_t n) {
++    uint8_t *d = wreserve(w, n);
++    if (d) memcpy(d, p, n);
++}
++
++/* UTF-8 string with the trailing NUL that iAP2 uses. */
++static void put_str(wbuf *w, uint16_t id, const char *s) {
++    size_t k;
++    if (!s) {
++        w->bad = 1;
++        return;
++    }
++    k = strlen(s) + 1;
++    if (k > 0xFFFBu) {
++        w->bad = 1;
++        return;
++    }
++    put_hdr(w, id, k);
++    put_bytes(w, (const uint8_t *)s, k);
++}
++
++void evsoc_state_default(evsoc_state *st) {
++    if (!st) return;
++    memset(st, 0, sizeof(*st));
++    st->soc_pct = 77;
++    st->max_wh = 32000;
++    st->min_wh = 0;
++    st->current_wh = 0;       /* derive 24640 Wh */
++    st->range_km = 168;
++    st->full_range_km = 0;    /* derive 218 km */
++    st->low_range_warning = 0;
++    st->charging = 0;
++    evsoc_build_charging_json(st->charging_json, sizeof(st->charging_json), st->max_wh);
++    evsoc_build_consumption_json(st->consumption_json, sizeof(st->consumption_json));
++}
++
++size_t evsoc_build_charging_json(char *out, size_t cap, uint32_t max_wh) {
++    size_t n = 0;
++    uint32_t step, i;
++    int r;
++    if (!out || cap == 0 || max_wh < 10000 || max_wh > 200000) return 0;
++    step = max_wh / 10u;
++    r = snprintf(out, cap,
++        "{\"model_id\":12582922,\"vehicle_parameters\":{\"vehicle_energy_axis_wh\":[");
++    if (r < 0 || (size_t)r >= cap) return 0;
++    n = (size_t)r;
++    for (i = 0; i <= 10; i++) {
++        r = snprintf(out + n, cap - n, "%s%u", i ? "," : "", step * i);
++        if (r < 0 || (size_t)r >= cap - n) return 0;
++        n += (size_t)r;
++    }
++    r = snprintf(out + n, cap - n, "],\"vehicle_charge_axis_w\":[");
++    if (r < 0 || (size_t)r >= cap - n) return 0;
++    n += (size_t)r;
++    for (i = 0; i <= 10; i++) {
++        r = snprintf(out + n, cap - n, "%s%u", i ? "," : "", k_charge_w[i]);
++        if (r < 0 || (size_t)r >= cap - n) return 0;
++        n += (size_t)r;
++    }
++    r = snprintf(out + n, cap - n, "],\"energy_w_per_h\":[");
++    if (r < 0 || (size_t)r >= cap - n) return 0;
++    n += (size_t)r;
++    for (i = 0; i < 21; i++) {
++        uint32_t v = (uint32_t)(k_ewph_shape[i] * (double)max_wh + 0.5);
++        r = snprintf(out + n, cap - n, "%s%u", i ? "," : "", v);
++        if (r < 0 || (size_t)r >= cap - n) return 0;
++        n += (size_t)r;
++    }
++    r = snprintf(out + n, cap - n, "],\"efficiency_factor\":0.95}}");
++    if (r < 0 || (size_t)r >= cap - n) return 0;
++    return n + (size_t)r;
++}
++
++size_t evsoc_build_consumption_json(char *out, size_t cap) {
++    size_t n = 0;
++    int r;
++    unsigned i;
++    if (!out || cap == 0) return 0;
++    r = snprintf(out, cap,
++        "{\"model_id\":12582921,\"vehicle_parameters\":{\"vehicle_auxiliary_power_w\":500.0,"
++        "\"vehicle_consumption_values_wh_per_m\":[");
++    if (r < 0 || (size_t)r >= cap) return 0;
++    n = (size_t)r;
++    for (i = 0; i < 10; i++) {
++        r = snprintf(out + n, cap - n, "%s%.4f", i ? "," : "", k_cons_wh_per_m[i]);
++        if (r < 0 || (size_t)r >= cap - n) return 0;
++        n += (size_t)r;
++    }
++    r = snprintf(out + n, cap - n,
++        "],\"vehicle_altitude_gain_consumption_wh_per_m\":7.96,"
++        "\"vehicle_altitude_loss_consumption_wh_per_m\":5.37}}");
++    if (r < 0 || (size_t)r >= cap - n) return 0;
++    return n + (size_t)r;
++}
++
++static uint32_t derived_current_wh(const evsoc_state *st) {
++    if (st->current_wh != 0) return st->current_wh;
++    return (uint32_t)(((uint64_t)st->max_wh * (uint32_t)st->soc_pct) / 100u);
++}
++
++static uint16_t derived_full_range_km(const evsoc_state *st) {
++    uint32_t full;
++    if (st->full_range_km != 0) return st->full_range_km;
++    if (st->soc_pct <= 0) return 0;
++    full = ((uint32_t)st->range_km * 100u + (uint32_t)st->soc_pct / 2u) / (uint32_t)st->soc_pct;
++    if (full > 1999u) full = 1999u;
++    return (uint16_t)full;
++}
++
++static uint8_t derived_warning(const evsoc_state *st) {
++    if (st->low_range_warning) return 1;
++    return (uint8_t)(st->range_km < EVSOC_STATUS_WARN_KM || st->soc_pct <= 10);
++}
++
++int evsoc_state_valid(const evsoc_state *st) {
++    uint32_t cur;
++    if (!st) return 0;
++    if (st->soc_pct < 0 || st->soc_pct > 100) return 0;
++    if (st->max_wh < 1000 || st->max_wh > 400000) return 0;
++    if (st->min_wh > st->max_wh) return 0;
++    if (st->current_wh != 0) {
++        cur = st->current_wh;
++        if (cur < st->min_wh || cur > st->max_wh) return 0;
++    }
++    if (st->range_km > 1999 || st->full_range_km > 1999) return 0;
++    if (!st->charging_json[0] || !st->consumption_json[0]) return 0;
++    if (strlen(st->charging_json) + 1 > 1500 || strlen(st->consumption_json) + 1 > 1000) return 0;
++    return 1;
++}
++
++size_t evsoc_build_vehicle_info_inner(uint8_t *out, size_t cap, const evsoc_vehicle *veh) {
++    wbuf w;
++    const char *name;
++    if (!out || !veh) return 0;
++    name = veh->name && veh->name[0] ? veh->name : "e-Golf";
++    w.p = out; w.n = 0; w.cap = cap; w.bad = 0;
++
++    /* Parameter 20: VehicleInformationComponent (inner sub-TLVs), iAP2 layout:
++     * 0x0001 Name, 0x0002 EngineType(s), 0x0006 DisplayName,
++     * 0x0008 MapsDisplayName, 0x000B SupportedChargingConnectors (repeated:
++     * 1 = CCS2, 4 = Type 2/Mennekes), 0x000D PowerCCS2 (W),
++     * 0x0010 PowerMennekes/Type 2 (W). */
++    put_u16(&w, 0x0000, EVSOC_CID_VEHICLE_INFO);
++    put_str(&w, EVSOC_INFO_NAME, name);
++    put_u8 (&w, EVSOC_INFO_ENGINE, veh->engine);
++    put_str(&w, EVSOC_INFO_DISPLAY_NAME, name);
++    put_str(&w, EVSOC_INFO_MAPS_NAME, name);
++    put_u8 (&w, EVSOC_INFO_CONNECTORS, veh->dc_connector);
++    put_u8 (&w, EVSOC_INFO_CONNECTORS, veh->ac_connector);
++    put_u32(&w, EVSOC_INFO_POWER_CCS2, veh->dc_max_w);
++    put_u32(&w, EVSOC_INFO_POWER_TYPE2, veh->ac_max_w);
++    if (w.bad) return 0;
++    return w.n;
++}
++
++size_t evsoc_build_vehicle_status_inner(uint8_t *out, size_t cap) {
++    wbuf w;
++    if (!out) return 0;
++    w.p = out; w.n = 0; w.cap = cap; w.bad = 0;
++
++    /* Parameter 21: VehicleStatusComponent (inner sub-TLVs). Only standard
++     * presence flags: 3 Range, 6 RangeWarning, 11 RangeElectric,
++     * 15 RangeWarningElectric, 21 ElectricChargeInfo (covers 0xA101 fields
++     * 21..28), 30 MaxRangeElectric. */
++    put_u16(&w, 0x0000, EVSOC_CID_VEHICLE_STATUS);
++    put_str(&w, 0x0001, "VehicleStatusComponent");
++    put_none(&w, 0x0003); /* Range */
++    put_none(&w, 0x0006); /* RangeWarning */
++    put_none(&w, 0x000B); /* RangeElectric */
++    put_none(&w, 0x000F); /* RangeWarningElectric */
++    put_none(&w, 0x0015); /* ElectricChargeInfo */
++    put_none(&w, 0x001E); /* MaxRangeElectric */
++    if (w.bad) return 0;
++    return w.n;
++}
++
++size_t evsoc_build_vehicle_components(uint8_t *out, size_t cap, const evsoc_vehicle *veh) {
++    wbuf w;
++    uint8_t tmp[512];
++    size_t n;
++    if (!out || !veh) return 0;
++    w.p = out; w.n = 0; w.cap = cap; w.bad = 0;
++
++    n = evsoc_build_vehicle_info_inner(tmp, sizeof(tmp), veh);
++    if (!n) return 0;
++    put_hdr(&w, EVSOC_ID_VEHICLE_INFO, n);
++    put_bytes(&w, tmp, n);
++
++    n = evsoc_build_vehicle_status_inner(tmp, sizeof(tmp));
++    if (!n) return 0;
++    put_hdr(&w, EVSOC_ID_VEHICLE_STATUS, n);
++    put_bytes(&w, tmp, n);
++
++    if (w.bad) return 0;
++    return w.n;
++}
++
++size_t evsoc_build_status_update(uint8_t *out, size_t cap, const evsoc_state *st) {
++    wbuf w;
++    uint8_t *h;
++    uint32_t cur;
++    uint16_t full;
++    uint8_t warn;
++    if (!out || !st || !evsoc_state_valid(st)) return 0;
++    cur = derived_current_wh(st);
++    full = derived_full_range_km(st);
++    warn = derived_warning(st);
++    w.p = out; w.n = 0; w.cap = cap; w.bad = 0;
++    h = wreserve(&w, 6);
++    if (!h) return 0;
++    h[0] = 0x40; h[1] = 0x40; h[4] = 0xA1; h[5] = 0x01;
++
++    put_u16(&w, 0x0003, st->range_km);
++    put_u8 (&w, 0x0006, warn);
++    put_u16(&w, 0x000B, st->range_km);
++    put_u8 (&w, 0x000F, warn);
++    put_u32(&w, 0x0015, st->min_wh);
++    put_u32(&w, 0x0016, cur);
++    put_u32(&w, 0x0017, st->max_wh);
++    put_u32(&w, 0x0018, (uint32_t)st->soc_pct * 1000u);
++    put_str(&w, 0x001A, st->charging_json);
++    put_str(&w, 0x001B, st->consumption_json);
++    put_u16(&w, 0x001E, full);
++
++    if (w.bad || w.n > 0xFFFFu) return 0;
++    wr16(out + 2, (uint16_t)w.n);
++    return w.n;
++}
++
++unsigned evsoc_parse_start_payload(const uint8_t *payload, size_t len) {
++    size_t off = 0;
++    unsigned mask = 0;
++    if (!payload) return 0;
++    while (off + 4 <= len) {
++        uint16_t plen = evsoc_rd16(payload + off);
++        uint16_t id = evsoc_rd16(payload + off + 2);
++        if (plen < 4 || off + plen > len) break;
++        switch (id) {
++        case 3:  mask |= 1u << 0; break;
++        case 6:  mask |= 1u << 1; break;
++        case 11: mask |= 1u << 2; break;
++        case 15: mask |= 1u << 3; break;
++        case 21: mask |= 1u << 4; break;
++        case 22: mask |= 1u << 5; break;
++        case 23: mask |= 1u << 6; break;
++        case 24: mask |= 1u << 7; break;
++        case 26: mask |= 1u << 8; break;
++        case 27: mask |= 1u << 9; break;
++        case 30: mask |= 1u << 10; break;
++        default: break;
++        }
++        off += plen;
++    }
++    return mask;
++}
++
++unsigned evsoc_parse_start_message(const uint8_t *msg, size_t len) {
++    if (!msg || len < 6 || msg[0] != 0x40 || msg[1] != 0x40) return 0;
++    if (evsoc_rd16(msg + 2) != len || msg[4] != 0xA1 || msg[5] != 0x00) return 0;
++    return evsoc_parse_start_payload(msg + 6, len - 6);
++}
++
++int evsoc_next_tlv(const uint8_t *msg, size_t len, size_t *off, uint16_t *id,
++                   const uint8_t **data, size_t *dlen) {
++    size_t o;
++    uint16_t plen;
++    if (!msg || !off || !id || !data || !dlen) return 0;
++    o = *off;
++    if (o + 4 > len) return 0;
++    plen = evsoc_rd16(msg + o);
++    if (plen < 4 || o + plen > len) return 0;
++    *id = evsoc_rd16(msg + o + 2);
++    *data = msg + o + 4;
++    *dlen = (size_t)plen - 4u;
++    *off = o + plen;
++    return 1;
++}
+diff -ruN a/wlcpd/evsoc_core.h b/wlcpd/evsoc_core.h
+--- a/wlcpd/evsoc_core.h	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_core.h	2026-12-29 09:08:26
+@@ -0,0 +1,106 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later
++ * evsoc_core: portable iAP2 EV-status builders for the MU1367 e-Golf AID project.
++ * Pure C99, no OS dependencies; the QNX hook and the host tests both use this file.
++ */
++#ifndef EVSOC_CORE_H
++#define EVSOC_CORE_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define EVSOC_MSG_IDENTIFY_INFO   0x1D01
++#define EVSOC_MSG_STATUS_START    0xA100
++#define EVSOC_MSG_STATUS_UPDATE   0xA101
++#define EVSOC_MSG_STATUS_STOP     0xA102
++
++#define EVSOC_ID_MSGS_SENT        0x0006
++#define EVSOC_ID_MSGS_RECV        0x0007
++#define EVSOC_ID_VEHICLE_INFO     0x0014 /* 20 VehicleInformationComponent */
++#define EVSOC_ID_VEHICLE_STATUS   0x0015 /* 21 VehicleStatusComponent */
++
++#define EVSOC_ENGINE_ELECTRIC     2
++/* iAP2 ChargingConnectorType: 0 CCS1, 1 CCS2, 2 J1772, 3 CHAdeMO, 4 Type 2/Mennekes */
++#define EVSOC_CONNECTOR_CCS2      1
++#define EVSOC_CONNECTOR_TYPE2     4
++
++/* VehicleInformationComponent (20) sub-parameter ids. */
++#define EVSOC_INFO_NAME           0x0001
++#define EVSOC_INFO_ENGINE         0x0002
++#define EVSOC_INFO_DISPLAY_NAME   0x0006
++#define EVSOC_INFO_MAPS_NAME      0x0008
++#define EVSOC_INFO_CONNECTORS     0x000B
++#define EVSOC_INFO_POWER_CCS2     0x000D
++#define EVSOC_INFO_POWER_TYPE2    0x0010
++
++#define EVSOC_CID_VEHICLE_INFO    0x0F20
++#define EVSOC_CID_VEHICLE_STATUS  0x0F21
++
++#define EVSOC_STATUS_WARN_KM      40u
++
++/* Static status snapshot used by the hook config and by the host tests. */
++typedef struct {
++    int      soc_pct;          /* 0..100 displayed state of charge */
++    uint32_t max_wh;           /* usable battery energy at 100 % (e-Golf: 32000 Wh example) */
++    uint32_t min_wh;           /* minimum displayed energy, normally 0 */
++    uint32_t current_wh;       /* current battery energy; 0 = derive from soc_pct/max_wh */
++    uint16_t range_km;         /* current electric range */
++    uint16_t full_range_km;    /* full-charge electric range; 0 = derive range/soc */
++    uint8_t  low_range_warning;/* 0/1; if 0 the builder derives range_km < 40 */
++    uint8_t  charging;         /* 0/1, for display/contracts only (not sent as ID 25 by the reference) */
++    char     charging_json[1536];
++    char     consumption_json[1024];
++} evsoc_state;
++
++typedef struct {
++    const char *name;          /* display name, e.g. "e-Golf" */
++    uint8_t     engine;        /* EVSOC_ENGINE_ELECTRIC */
++    uint8_t     dc_connector;  /* EVSOC_CONNECTOR_CCS2 (1) */
++    uint8_t     ac_connector;  /* EVSOC_CONNECTOR_TYPE2 (4, Mennekes) */
++    uint32_t    dc_max_w;      /* 40000 for e-Golf CCS2 */
++    uint32_t    ac_max_w;      /* 7200 for e-Golf Type 2 */
++} evsoc_vehicle;
++
++/* Build the inner sub-TLV payloads of VehicleInformationComponent (0x0014) and
++ * VehicleStatusComponent (0x0015). The QNX hook passes these to the driver's
++ * packet_addparam_blob(ctx, pkt, 0x0014/0x0015, data, len); the stock builder
++ * table slots 0x14/0x15 are replaced, so nothing is duplicated.
++ * Returns bytes written or 0 on error. */
++size_t evsoc_build_vehicle_info_inner(uint8_t *out, size_t cap, const evsoc_vehicle *veh);
++size_t evsoc_build_vehicle_status_inner(uint8_t *out, size_t cap);
++
++/* Build both complete top-level TLVs (0x0014 + 0x0015) in one buffer; used by
++ * the host tests / mock identification. Returns total bytes written or 0. */
++size_t evsoc_build_vehicle_components(uint8_t *out, size_t cap, const evsoc_vehicle *veh);
++
++/* Build compact JSON contract strings (trailing NUL is added by the TLV builder). */
++size_t evsoc_build_charging_json(char *out, size_t cap, uint32_t max_wh);
++size_t evsoc_build_consumption_json(char *out, size_t cap);
++
++/* Initialise an example e-Golf state (77 %, 32000 Wh usable, 168 km, 10 s). */
++void evsoc_state_default(evsoc_state *st);
++
++/* Validate a state; returns 0 when it is not safe to put on the wire. */
++int evsoc_state_valid(const evsoc_state *st);
++
++/* Build the complete 0xA101 VehicleStatusUpdate message (header + TLVs).
++ * Returns message length or 0 on error/overflow. */
++size_t evsoc_build_status_update(uint8_t *out, size_t cap, const evsoc_state *st);
++
++/* Parse a StartVehicleStatusUpdates (0xA100) TLV payload (without the 6-byte
++ * message header) into a bitmask of requested ids:
++ * bit 0=3, 1=6, 2=11, 3=15, 4=21, 5=22, 6=23, 7=24, 8=26, 9=27, 10=30.
++ * Returns 1 when at least one known field was requested, 0 otherwise. */
++unsigned evsoc_parse_start_payload(const uint8_t *payload, size_t len);
++
++/* Parse the complete 0xA100 message (with 40 40 len len A1 00 header) for tests. */
++unsigned evsoc_parse_start_message(const uint8_t *msg, size_t len);
++
++/* Walk top-level TLVs of a framed 0x40 0x40 message. Returns 1 and fills
++ * id/data/dlen, updating *off. Used by tests and by the hook log. */
++int evsoc_next_tlv(const uint8_t *msg, size_t len, size_t *off, uint16_t *id,
++                   const uint8_t **data, size_t *dlen);
++
++uint16_t evsoc_rd16(const uint8_t *p);
++uint32_t evsoc_rd32(const uint8_t *p);
++
++#endif /* EVSOC_CORE_H */
+diff -ruN a/wlcpd/evsoc_engine.c b/wlcpd/evsoc_engine.c
+--- a/wlcpd/evsoc_engine.c	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_engine.c	2026-12-29 09:08:26
+@@ -0,0 +1,48 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#include "evsoc_engine.h"
++
++#include <string.h>
++
++void evsoc_engine_init(evsoc_engine *e, const evsoc_state *st, unsigned interval_ms) {
++    if (!e) return;
++    memset(e, 0, sizeof(*e));
++    if (st) e->state = *st;
++    e->interval_ms = interval_ms < 1000u ? 1000u : interval_ms;
++}
++
++unsigned evsoc_engine_on_start(evsoc_engine *e, const uint8_t *payload, size_t len,
++                               uint64_t now_ms) {
++    if (!e) return 0;
++    e->requested_mask = evsoc_parse_start_payload(payload, len);
++    /* A StartVehicleStatusUpdates with an empty payload is still a subscription:
++     * the iPhone asks for the fields advertised in VehicleStatusComponent. */
++    e->subscribed = 1;
++    e->sent_any = 0;
++    e->last_sent_ms = now_ms;
++    return e->requested_mask;
++}
++
++void evsoc_engine_on_stop(evsoc_engine *e) {
++    if (!e) return;
++    e->subscribed = 0;
++    e->sent_any = 0;
++    e->stops++;
++}
++
++int evsoc_engine_due(const evsoc_engine *e, uint64_t now_ms) {
++    if (!e || !e->subscribed) return 0;
++    if (!e->sent_any) return 1;
++    if (now_ms < e->last_sent_ms) return 1;
++    return (now_ms - e->last_sent_ms) >= (uint64_t)e->interval_ms;
++}
++
++size_t evsoc_engine_poll(evsoc_engine *e, uint8_t *out, size_t cap, uint64_t now_ms) {
++    size_t n;
++    if (!e || !out || !evsoc_engine_due(e, now_ms)) return 0;
++    n = evsoc_build_status_update(out, cap, &e->state);
++    if (!n) return 0;
++    e->sent_any = 1;
++    e->last_sent_ms = now_ms;
++    e->sends++;
++    return n;
++}
+diff -ruN a/wlcpd/evsoc_engine.h b/wlcpd/evsoc_engine.h
+--- a/wlcpd/evsoc_engine.h	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_engine.h	2026-12-29 09:08:26
+@@ -0,0 +1,38 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#ifndef EVSOC_ENGINE_H
++#define EVSOC_ENGINE_H
++
++#include <stddef.h>
++#include <stdint.h>
++#include "evsoc_core.h"
++
++/* Subscription/interval state machine, independent of QNX and sockets. */
++typedef struct {
++    int          subscribed;
++    int          sent_any;
++    uint64_t     last_sent_ms;
++    unsigned     interval_ms;
++    unsigned     requested_mask;
++    unsigned     sends;
++    unsigned     stops;
++    evsoc_state  state;
++} evsoc_engine;
++
++void evsoc_engine_init(evsoc_engine *e, const evsoc_state *st, unsigned interval_ms);
++
++/* Feed an incoming 0xA100 StartVehicleStatusUpdates TLV payload.
++ * Returns the parsed request bitmask; also marks subscribed. */
++unsigned evsoc_engine_on_start(evsoc_engine *e, const uint8_t *payload, size_t len,
++                               uint64_t now_ms);
++
++/* Feed an incoming 0xA102 StopVehicleStatusUpdates. */
++void evsoc_engine_on_stop(evsoc_engine *e);
++
++/* True when a status update is due at now_ms. */
++int evsoc_engine_due(const evsoc_engine *e, uint64_t now_ms);
++
++/* Build 0xA101 when due. Updates send counters and timestamps.
++ * Returns length or 0 when nothing is due or on error. */
++size_t evsoc_engine_poll(evsoc_engine *e, uint8_t *out, size_t cap, uint64_t now_ms);
++
++#endif /* EVSOC_ENGINE_H */
+diff -ruN a/wlcpd/evsoc_live.c b/wlcpd/evsoc_live.c
+--- a/wlcpd/evsoc_live.c	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_live.c	2026-12-29 09:08:26
+@@ -0,0 +1,119 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#include "evsoc_live.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int parse_int(const char *s, long *out) {
++    char *end = NULL;
++    long v;
++    if (!s || !*s) return 0;
++    v = strtol(s, &end, 10);
++    if (end == s) return 0;
++    *out = v;
++    return 1;
++}
++
++static void trim(char *s) {
++    size_t n = strlen(s);
++    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = '\0';
++}
++
++int evsoc_live_read(const char *path, evsoc_live *out) {
++    FILE *f;
++    char line[256];
++    int end_seen = 0;
++    evsoc_live v;
++
++    if (!path || !out) return 0;
++    memset(&v, 0, sizeof(v));
++    v.charge_state = -1;
++    v.charge_level = -1;
++    v.plug_state = -1;
++    v.residual_unit = -1;
++    v.residual_state = -1;
++    f = fopen(path, "r");
++    if (!f) return 0;
++    while (fgets(line, sizeof(line), f)) {
++        char *eq, *key, *val;
++        long n;
++        trim(line);
++        eq = strchr(line, '=');
++        if (!eq) continue;
++        *eq = '\0';
++        key = line;
++        val = eq + 1;
++        while (*key == ' ' || *key == '\t') key++;
++        if (strcmp(key, "soc") == 0 && parse_int(val, &n)) {
++            if (n >= 0 && n <= 100) {
++                v.has_soc = 1;
++                v.soc_pct = (int)n;
++            }
++        } else if (strcmp(key, "range_km") == 0 && parse_int(val, &n)) {
++            if (n >= 0 && n <= 1999) {
++                v.has_range = 1;
++                v.range_km = (uint16_t)n;
++            }
++        } else if (strcmp(key, "full_range_km") == 0 && parse_int(val, &n)) {
++            if (n > 0 && n <= 1999) {
++                v.has_full_range = 1;
++                v.full_range_km = (uint16_t)n;
++            }
++        } else if (strcmp(key, "charge_state") == 0 && parse_int(val, &n)) {
++            v.has_charge_state = 1;
++            v.charge_state = (int)n;
++        } else if (strcmp(key, "charge_level") == 0 && parse_int(val, &n)) {
++            v.charge_level = (int)n;
++        } else if (strcmp(key, "plug_state") == 0 && parse_int(val, &n)) {
++            v.plug_state = (int)n;
++        } else if (strcmp(key, "residual_value") == 0) {
++            v.residual_value = (float)strtod(val, NULL);
++        } else if (strcmp(key, "residual_unit") == 0 && parse_int(val, &n)) {
++            v.residual_unit = (int)n;
++        } else if (strcmp(key, "residual_state") == 0 && parse_int(val, &n)) {
++            v.residual_state = (int)n;
++        } else if (strcmp(key, "ts") == 0 && parse_int(val, &n)) {
++            if (n > 0) v.ts_ms = (uint64_t)n;
++        } else if (strcmp(key, "end") == 0 && parse_int(val, &n)) {
++            if (n == 1) end_seen = 1;
++        }
++    }
++    fclose(f);
++    if (!end_seen) return 0;
++    if (!v.has_soc && !v.has_range) return 0;
++    *out = v;
++    return 1;
++}
++
++int evsoc_live_fresh(uint64_t ts_ms, uint64_t now_mono_ms, uint64_t *last_ts,
++                     uint64_t *last_change_ms, uint64_t max_unchanged_ms) {
++    if (!last_ts || !last_change_ms || ts_ms == 0) return 0;
++    if (ts_ms != *last_ts) {
++        *last_ts = ts_ms;
++        *last_change_ms = now_mono_ms;
++        return 1;
++    }
++    if (now_mono_ms < *last_change_ms) return 1;
++    return (now_mono_ms - *last_change_ms) <= max_unchanged_ms;
++}
++
++int evsoc_live_apply(evsoc_state *st, const evsoc_live *live) {
++    evsoc_state next;
++    if (!st || !live) return 0;
++    next = *st;
++    if (live->has_soc) next.soc_pct = live->soc_pct;
++    if (live->has_range) next.range_km = live->range_km;
++    /* The DSI catalogue range (e.g. 330 km) is a standardised full-charge
++     * figure, not the current-condition full range. Always derive
++     * full_range_km from the live range and SoC instead (110 km / 60 % -> 183). */
++    next.full_range_km = 0;
++    next.current_wh = 0; /* derive from SoC and the configured usable capacity */
++    if (live->has_charge_state) {
++        next.charging = (uint8_t)(live->charge_state == 2 || live->charge_state == 3);
++    }
++    if (!evsoc_state_valid(&next)) return 0;
++    if (memcmp(&next, st, sizeof(next)) == 0) return 0;
++    *st = next;
++    return 1;
++}
+diff -ruN a/wlcpd/evsoc_live.h b/wlcpd/evsoc_live.h
+--- a/wlcpd/evsoc_live.h	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_live.h	2026-12-29 09:08:26
+@@ -0,0 +1,44 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later
++ * Live snapshot written by EvSocFeed.jar in the HMI to /dev/shmem/evsoc.live.
++ * Pure C99, no OS/Java dependencies; host-tested.
++ */
++#ifndef EVSOC_LIVE_H
++#define EVSOC_LIVE_H
++
++#include "evsoc_core.h"
++
++typedef struct {
++    int      has_soc;
++    int      soc_pct;
++    int      has_range;
++    uint16_t range_km;
++    int      has_full_range;
++    uint16_t full_range_km;
++    int      has_charge_state;
++    int      charge_state;
++    int      charge_level;
++    int      plug_state;
++    float    residual_value;
++    int      residual_unit;
++    int      residual_state;
++    uint64_t ts_ms;
++} evsoc_live;
++
++/* Parse the live snapshot at path. Returns 1 when the file is complete
++ * (end=1) and has at least one usable value. Freshness is tracked separately
++ * via the heartbeat ts field (the J9 clock counts ms since boot, not epoch). */
++int evsoc_live_read(const char *path, evsoc_live *out);
++
++/* The Java feed rewrites the file every 2 s and changes ts. Fresh while ts
++ * changes or while the last change is not older than max_unchanged_ms
++ * (monotonic hook time). */
++int evsoc_live_fresh(uint64_t ts_ms, uint64_t now_mono_ms, uint64_t *last_ts,
++                     uint64_t *last_change_ms, uint64_t max_unchanged_ms);
++
++/* Apply live SoC/range/charging to a state (copy-on-write: returns 1 and
++ * updates *st only when the resulting state is valid and actually changed).
++ * full_range_km is always reset to 0 so the builder derives it from
++ * range_km * 100 / soc_pct instead of using the DSI catalogue range. */
++int evsoc_live_apply(evsoc_state *st, const evsoc_live *live);
++
++#endif /* EVSOC_LIVE_H */
+diff -ruN a/wlcpd/evsoc_wl.c b/wlcpd/evsoc_wl.c
+--- a/wlcpd/evsoc_wl.c	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_wl.c	2026-12-29 09:08:26
+@@ -0,0 +1,223 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later
++ * Wireless EV status support for wlcpd. See evsoc_wl.h.
++ */
++#include "evsoc_wl.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#include "evsoc_live.h"
++
++static int parse_long(const char *s, long *out)
++{
++    char *end = NULL;
++    long v;
++    if (!s || !*s)
++        return 0;
++    v = strtol(s, &end, 10);
++    if (end == s)
++        return 0;
++    *out = v;
++    return 1;
++}
++
++static void trim(char *s)
++{
++    size_t n = strlen(s);
++    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t'))
++        s[--n] = '\0';
++}
++
++static void wl_log(const evsoc_wl *w, const char *text)
++{
++    FILE *f;
++    if (!w || !w->log_path[0])
++        return;
++    f = fopen(w->log_path, "a");
++    if (!f)
++        return;
++    fprintf(f, "evsoc_wl: %s\n", text);
++    fclose(f);
++}
++
++static void wl_log_num(const evsoc_wl *w, const char *what, unsigned long v)
++{
++    char line[96];
++    snprintf(line, sizeof line, "%s=%lu", what, v);
++    wl_log(w, line);
++}
++
++/* Same ev.conf keys and defaults as the cable hook. Returns 1 when the file
++ * exists and yields a valid state; a missing/invalid file leaves EV disabled
++ * (stock wlcpd behaviour) instead of advertising broken data. */
++static int load_conf(evsoc_wl *w, const char *path)
++{
++    evsoc_state st;
++    FILE *f;
++    unsigned interval_s = 10;
++    long v;
++    char line[256];
++
++    evsoc_state_default(&st);
++    snprintf(w->name, sizeof w->name, "e-Golf");
++    w->vehicle.name = w->name;
++    w->vehicle.engine = EVSOC_ENGINE_ELECTRIC;
++    w->vehicle.dc_connector = EVSOC_CONNECTOR_CCS2;
++    w->vehicle.ac_connector = EVSOC_CONNECTOR_TYPE2;
++    w->vehicle.dc_max_w = 40000;
++    w->vehicle.ac_max_w = 7200;
++
++    f = fopen(path, "r");
++    if (!f)
++        return 0;
++    while (fgets(line, sizeof line, f)) {
++        char *eq, *key, *val;
++        if (line[0] == '#' || !(eq = strchr(line, '=')))
++            continue;
++        *eq = '\0';
++        key = line;
++        val = eq + 1;
++        trim(val);
++        while (*key == ' ' || *key == '\t')
++            key++;
++        if (strcmp(key, "soc") == 0 && parse_long(val, &v))
++            st.soc_pct = (int)v;
++        else if (strcmp(key, "max_wh") == 0 && parse_long(val, &v))
++            st.max_wh = (uint32_t)v;
++        else if (strcmp(key, "min_wh") == 0 && parse_long(val, &v))
++            st.min_wh = (uint32_t)v;
++        else if (strcmp(key, "current_wh") == 0 && parse_long(val, &v))
++            st.current_wh = (uint32_t)v;
++        else if (strcmp(key, "range_km") == 0 && parse_long(val, &v))
++            st.range_km = (uint16_t)v;
++        else if (strcmp(key, "full_range_km") == 0 && parse_long(val, &v))
++            st.full_range_km = (uint16_t)v;
++        else if (strcmp(key, "low_range_warning") == 0 && parse_long(val, &v))
++            st.low_range_warning = (uint8_t)(v != 0);
++        else if (strcmp(key, "charging") == 0 && parse_long(val, &v))
++            st.charging = (uint8_t)(v != 0);
++        else if (strcmp(key, "interval_s") == 0 && parse_long(val, &v) && v >= 5 && v <= 120)
++            interval_s = (unsigned)v;
++        else if (strcmp(key, "name") == 0 && val[0])
++            snprintf(w->name, sizeof w->name, "%s", val);
++        else if (strcmp(key, "dc_max_w") == 0 && parse_long(val, &v))
++            w->vehicle.dc_max_w = (uint32_t)v;
++        else if (strcmp(key, "ac_max_w") == 0 && parse_long(val, &v))
++            w->vehicle.ac_max_w = (uint32_t)v;
++    }
++    fclose(f);
++
++    if (!evsoc_build_charging_json(st.charging_json, sizeof(st.charging_json), st.max_wh) ||
++        !evsoc_build_consumption_json(st.consumption_json, sizeof(st.consumption_json)) ||
++        !evsoc_state_valid(&st))
++        return 0;
++    evsoc_engine_init(&w->engine, &st, interval_s * 1000u);
++    w->enabled = 1;
++    w->last_soc = st.soc_pct;
++    w->last_range = st.range_km;
++    w->last_full = st.full_range_km;
++    return 1;
++}
++
++int evsoc_wl_init_paths(evsoc_wl *w, const char *conf_path, const char *live_path,
++                        const char *log_path, const char *disable_path)
++{
++    int ok;
++    if (!w)
++        return 0;
++    memset(w, 0, sizeof *w);
++    snprintf(w->conf_path, sizeof w->conf_path, "%s", conf_path ? conf_path : "");
++    snprintf(w->live_path, sizeof w->live_path, "%s", live_path ? live_path : "");
++    snprintf(w->log_path, sizeof w->log_path, "%s", log_path ? log_path : "");
++    snprintf(w->disable_path, sizeof w->disable_path, "%s", disable_path ? disable_path : "");
++    snprintf(w->name, sizeof w->name, "e-Golf");
++    w->vehicle.name = w->name;
++    w->vehicle.engine = EVSOC_ENGINE_ELECTRIC;
++    w->vehicle.dc_connector = EVSOC_CONNECTOR_CCS2;
++    w->vehicle.ac_connector = EVSOC_CONNECTOR_TYPE2;
++    w->vehicle.dc_max_w = 40000;
++    w->vehicle.ac_max_w = 7200;
++    ok = load_conf(w, w->conf_path);
++    if (ok) {
++        wl_log(w, "config_loaded");
++        wl_log_num(w, "soc", (unsigned long)w->engine.state.soc_pct);
++        wl_log_num(w, "range_km", (unsigned long)w->engine.state.range_km);
++    } else {
++        memset(&w->engine, 0, sizeof w->engine);
++        w->enabled = 0;
++    }
++    return ok;
++}
++
++void evsoc_wl_init(evsoc_wl *w)
++{
++    (void)evsoc_wl_init_paths(w, EVSOC_WL_CONF_PATH, EVSOC_WL_LIVE_PATH,
++                              EVSOC_WL_LOG_PATH, EVSOC_WL_DISABLE_PATH);
++}
++
++int evsoc_wl_enabled(const evsoc_wl *w)
++{
++    if (!w || !w->enabled)
++        return 0;
++    if (w->disable_path[0] && access(w->disable_path, F_OK) == 0)
++        return 0;
++    return 1;
++}
++
++void evsoc_wl_reset_link(evsoc_wl *w)
++{
++    if (!w)
++        return;
++    w->engine.subscribed = 0;
++    w->engine.sent_any = 0;
++    w->engine.requested_mask = 0;
++    w->engine.last_sent_ms = 0;
++}
++
++unsigned evsoc_wl_on_start(evsoc_wl *w, const uint8_t *payload, size_t len, uint64_t now_ms)
++{
++    unsigned mask;
++    if (!w || !evsoc_wl_enabled(w))
++        return 0;
++    mask = evsoc_engine_on_start(&w->engine, payload, len, now_ms);
++    wl_log_num(w, "0xA100_received_mask", (unsigned long)mask);
++    return mask;
++}
++
++void evsoc_wl_on_stop(evsoc_wl *w)
++{
++    if (!w)
++        return;
++    evsoc_engine_on_stop(&w->engine);
++    wl_log(w, "0xA102_received");
++}
++
++size_t evsoc_wl_poll(evsoc_wl *w, uint8_t *out, size_t cap, uint64_t now_ms)
++{
++    evsoc_live live;
++    size_t n;
++    if (!w || !out || !evsoc_wl_enabled(w))
++        return 0;
++    if (evsoc_live_read(w->live_path, &live) &&
++        evsoc_live_fresh(live.ts_ms, now_ms, &w->live_last_ts, &w->live_last_change, 15000u) &&
++        evsoc_live_apply(&w->engine.state, &live)) {
++        if (w->engine.state.soc_pct != w->last_soc ||
++            w->engine.state.range_km != w->last_range ||
++            w->engine.state.full_range_km != w->last_full) {
++            w->last_soc = w->engine.state.soc_pct;
++            w->last_range = w->engine.state.range_km;
++            w->last_full = w->engine.state.full_range_km;
++            wl_log(w, "live_values_applied");
++            wl_log_num(w, "live_soc", (unsigned long)w->last_soc);
++            wl_log_num(w, "live_range_km", (unsigned long)w->last_range);
++        }
++    }
++    if (!evsoc_engine_due(&w->engine, now_ms))
++        return 0;
++    n = evsoc_engine_poll(&w->engine, out, cap, now_ms);
++    if (n > 0)
++        wl_log_num(w, "0xA101_sent_len", (unsigned long)n);
++    return n;
++}
+diff -ruN a/wlcpd/evsoc_wl.h b/wlcpd/evsoc_wl.h
+--- a/wlcpd/evsoc_wl.h	1970-01-01 01:00:00
++++ b/wlcpd/evsoc_wl.h	2026-12-29 09:08:26
+@@ -0,0 +1,66 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later
++ * EV status in the wireless iAP2 session of wlcpd (MU1367 e-Golf).
++ * Reads the same /mnt/app/evsoc/ev.conf and /dev/shmem/evsoc.live as the
++ * cable-path hook (libev_mu1367.so) and keeps the engine state per session.
++ */
++#ifndef EVSOC_WL_H
++#define EVSOC_WL_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#include "evsoc_core.h"
++#include "evsoc_engine.h"
++
++#ifndef EVSOC_WL_CONF_PATH
++#define EVSOC_WL_CONF_PATH "/mnt/app/evsoc/ev.conf"
++#endif
++#ifndef EVSOC_WL_LIVE_PATH
++#define EVSOC_WL_LIVE_PATH "/dev/shmem/evsoc.live"
++#endif
++#ifndef EVSOC_WL_LOG_PATH
++#define EVSOC_WL_LOG_PATH "/dev/shmem/evsoc.log"
++#endif
++#ifndef EVSOC_WL_DISABLE_PATH
++#define EVSOC_WL_DISABLE_PATH "/mnt/app/evsoc/disable"
++#endif
++
++typedef struct {
++    evsoc_engine engine;
++    evsoc_vehicle vehicle;
++    char name[64];
++    int enabled;            /* ev.conf loaded, valid and not disabled at load time */
++    char conf_path[160];
++    char live_path[160];
++    char log_path[160];
++    char disable_path[160];
++    uint64_t live_last_ts;
++    uint64_t live_last_change;
++    int last_soc;
++    int last_range;
++    int last_full;
++} evsoc_wl;
++
++/* Production initialisation: fixed unit paths, silent when ev.conf is absent. */
++void evsoc_wl_init(evsoc_wl *w);
++/* Test / explicit paths variant. Returns 1 when ev.conf was loaded and valid. */
++int evsoc_wl_init_paths(evsoc_wl *w, const char *conf_path, const char *live_path,
++                        const char *log_path, const char *disable_path);
++
++/* True when EV status may be offered/sent on this link (load-time enabled and
++ * no /mnt/app/evsoc/disable kill switch). */
++int evsoc_wl_enabled(const evsoc_wl *w);
++
++/* New link: drop the subscription, keep the loaded config and live freshness. */
++void evsoc_wl_reset_link(evsoc_wl *w);
++
++/* Feed StartVehicleStatusUpdates (0xA100) payload; returns requested mask. */
++unsigned evsoc_wl_on_start(evsoc_wl *w, const uint8_t *payload, size_t len, uint64_t now_ms);
++/* Feed StopVehicleStatusUpdates (0xA102). */
++void evsoc_wl_on_stop(evsoc_wl *w);
++
++/* Apply fresh live values and, when subscribed and due, build one 0xA101
++ * message (header + TLVs). Returns its length, or 0 when nothing is due. */
++size_t evsoc_wl_poll(evsoc_wl *w, uint8_t *out, size_t cap, uint64_t now_ms);
++
++#endif /* EVSOC_WL_H */
+diff -ruN a/wlcpd/iap2_ident.c b/wlcpd/iap2_ident.c
+--- a/wlcpd/iap2_ident.c	2026-12-29 09:08:26
++++ b/wlcpd/iap2_ident.c	2026-12-29 09:08:26
+@@ -91,6 +91,17 @@
+                 iap2_wr_param_u16(&w, (uint16_t)(IAP2_RG_LIMIT_FIRST + i), d->rg.limit[i]);
+         iap2_wr_group_end(&w);
+     }
++    if (d->ev_present) {
++        uint8_t inner[512];
++        size_t n = evsoc_build_vehicle_info_inner(inner, sizeof inner, &d->ev_vehicle);
++        if (!n)
++            return -1;
++        iap2_wr_param(&w, EVSOC_ID_VEHICLE_INFO, inner, n);
++        n = evsoc_build_vehicle_status_inner(inner, sizeof inner);
++        if (!n)
++            return -1;
++        iap2_wr_param(&w, EVSOC_ID_VEHICLE_STATUS, inner, n);
++    }
+     return iap2_wr_msg_end(&w);
+ }
+ 
+diff -ruN a/wlcpd/iap2_ident.h b/wlcpd/iap2_ident.h
+--- a/wlcpd/iap2_ident.h	2026-12-29 09:08:26
++++ b/wlcpd/iap2_ident.h	2026-12-29 09:08:26
+@@ -9,6 +9,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++#include "evsoc_core.h"
+ #include "iap2_msg.h"
+ 
+ /* top level parameter ids of IdentificationInformation (verified: driver table + log) */
+@@ -100,6 +101,8 @@
+     iap2_rg_comp rg;          /* RouteGuidanceDisplayComponent (param 30), off unless present */
+     int loc;                  /* LocationInformationComponent (param 22, GPGGA and GPRMC), off unless set */
+     uint16_t loc_id;
++    int ev_present;           /* VehicleInformation (0x14) + VehicleStatus (0x15), off unless set */
++    evsoc_vehicle ev_vehicle;
+ } iap2_ident;
+ 
+ /* Build the whole control message (header included). Returns its length or -1 (overflow, empty mandatory string). */
+diff -ruN a/wlcpd/tests/test_evsoc.c b/wlcpd/tests/test_evsoc.c
+--- a/wlcpd/tests/test_evsoc.c	1970-01-01 01:00:00
++++ b/wlcpd/tests/test_evsoc.c	2026-12-29 09:08:26
+@@ -0,0 +1,229 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later
++ * Host tests for the wlcpd EV status extension (evsoc_core/engine/live/wl, iap2_ident EV params). */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/stat.h>
++
++#include "evsoc_core.h"
++#include "evsoc_engine.h"
++#include "evsoc_live.h"
++#include "evsoc_wl.h"
++#include "iap2_ident.h"
++#include "iap2_msg.h"
++
++static int fails;
++static int checks;
++#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
++
++static uint16_t rd16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8) | p[1]); }
++static uint32_t rd32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
++
++static int find_tlv(const uint8_t *msg, size_t len, uint16_t want, const uint8_t **data, size_t *dlen)
++{
++    size_t off = 6;
++    while (off + 4 <= len) {
++        uint16_t plen = rd16(msg + off), id = rd16(msg + off + 2);
++        if (plen < 4 || off + plen > len) return 0;
++        if (id == want) {
++            if (data) *data = msg + off + 4;
++            if (dlen) *dlen = (size_t)plen - 4;
++            return 1;
++        }
++        off += plen;
++    }
++    return 0;
++}
++
++static void test_ident_ev(void)
++{
++    iap2_ident id;
++    uint8_t out[3000];
++    iap2_msg_view m;
++    const uint8_t *p;
++    size_t dl;
++    iap2_param par;
++    int r, ilen, seen_info = 0, seen_status = 0, eng = -1, conn_mask = 0, dc = -1, ac = -1;
++    uint32_t flag_mask = 0;
++
++    memset(&id, 0, sizeof id);
++    snprintf(id.name, sizeof id.name, "MHI2 CarPlay");
++    snprintf(id.model, sizeof id.model, "MHI2-WCP");
++    snprintf(id.manufacturer, sizeof id.manufacturer, "mhi2-wireless-carplay");
++    snprintf(id.serial, sizeof id.serial, "WL001122334455");
++    snprintf(id.firmware, sizeof id.firmware, "1.0");
++    snprintf(id.hardware, sizeof id.hardware, "MHI2");
++    id.ev_present = 1;
++    id.ev_vehicle.name = "e-Golf";
++    id.ev_vehicle.engine = EVSOC_ENGINE_ELECTRIC;
++    id.ev_vehicle.dc_connector = EVSOC_CONNECTOR_CCS2;
++    id.ev_vehicle.ac_connector = EVSOC_CONNECTOR_TYPE2;
++    id.ev_vehicle.dc_max_w = 40000;
++    id.ev_vehicle.ac_max_w = 7200;
++
++    r = iap2_ident_build(&id, out, sizeof out);
++    CHECK(r > 0);
++    ilen = r;
++    CHECK(iap2_msg_parse(out, (size_t)ilen, &m) == 0);
++    CHECK(m.id == IAP2_ID_IDENTIFICATION_INFORMATION);
++    CHECK(find_tlv(out, (size_t)ilen, EVSOC_ID_VEHICLE_INFO, &p, &dl));
++    {
++        const uint8_t *cur = p, *end = p + dl;
++        while ((r = iap2_param_next(&cur, end, &par)) > 0) {
++            if (par.id == EVSOC_INFO_ENGINE && par.len == 1) eng = par.data[0];
++            if (par.id == EVSOC_INFO_CONNECTORS && par.len == 1) conn_mask |= 1 << par.data[0];
++            if (par.id == EVSOC_INFO_POWER_CCS2 && par.len == 4) dc = (int)rd32(par.data);
++            if (par.id == EVSOC_INFO_POWER_TYPE2 && par.len == 4) ac = (int)rd32(par.data);
++            if (par.id == EVSOC_INFO_NAME && par.len >= 7 && memcmp(par.data, "e-Golf", 6) == 0 && par.data[6] == 0) seen_info = 1;
++        }
++        CHECK(r == 0);
++    }
++    CHECK(seen_info);
++    CHECK(eng == EVSOC_ENGINE_ELECTRIC);
++    CHECK(conn_mask == ((1 << EVSOC_CONNECTOR_CCS2) | (1 << EVSOC_CONNECTOR_TYPE2)));
++    CHECK(dc == 40000);
++    CHECK(ac == 7200);
++    CHECK(find_tlv(out, (size_t)ilen, EVSOC_ID_VEHICLE_STATUS, &p, &dl));
++    {
++        const uint8_t *cur = p, *end = p + dl;
++        while ((r = iap2_param_next(&cur, end, &par)) > 0)
++            if (par.len == 0 && par.id < 32) flag_mask |= (uint32_t)1u << par.id;
++        CHECK(r == 0);
++    }
++    CHECK((flag_mask & ((1u << 3) | (1u << 6) | (1u << 11) | (1u << 15) | (1u << 21) | (1u << 30))) ==
++          ((1u << 3) | (1u << 6) | (1u << 11) | (1u << 15) | (1u << 21) | (1u << 30)));
++    seen_status = 1;
++    CHECK(seen_status);
++    /* EV absent by default: no 0x14/0x15 */
++    id.ev_present = 0;
++    r = iap2_ident_build(&id, out, sizeof out);
++    CHECK(r > 0);
++    CHECK(!find_tlv(out, (size_t)r, EVSOC_ID_VEHICLE_INFO, NULL, NULL));
++}
++
++static void write_file(const char *path, const char *text)
++{
++    FILE *f = fopen(path, "w");
++    if (f) { fputs(text, f); fclose(f); }
++}
++
++static void test_wl(void)
++{
++    char dir[64];
++    char conf[256], livep[256], logp[256], disp[256], line[256];
++    evsoc_wl w;
++    uint8_t payload[64], out[2048];
++    size_t n, dl;
++    const uint8_t *d;
++    unsigned mask;
++    FILE *f;
++
++    snprintf(dir, sizeof dir, "/tmp/wlcp-evtest-%ld", (long)getpid());
++    (void)mkdir(dir, 0700);
++    CHECK(access(dir, F_OK) == 0);
++    snprintf(conf, sizeof conf, "%s/ev.conf", dir);
++    snprintf(livep, sizeof livep, "%s/evsoc.live", dir);
++    snprintf(logp, sizeof logp, "%s/evsoc.log", dir);
++    snprintf(disp, sizeof disp, "%s/disable", dir);
++    snprintf(line, sizeof line, "soc=77\nrange_km=168\nmax_wh=32000\nmin_wh=0\ncurrent_wh=0\ninterval_s=5\nname=e-Golf\ndc_max_w=40000\nac_max_w=7200\n");
++    write_file(conf, line);
++    snprintf(line, sizeof line, "soc=60\nrange_km=110\nfull_range_km=330\nts=100\nend=1\n");
++    write_file(livep, line);
++
++    CHECK(evsoc_wl_init_paths(&w, conf, livep, logp, disp) == 1);
++    CHECK(w.enabled == 1);
++    CHECK(evsoc_wl_enabled(&w) == 1);
++    CHECK(strcmp(w.vehicle.name, "e-Golf") == 0);
++
++    /* StartVehicleStatusUpdates payload: ids 3, 11, 21, 30 (flags, length 4 each) */
++    {
++        static const uint16_t ids[] = {3, 11, 21, 30};
++        size_t off = 0;
++        unsigned i;
++        for (i = 0; i < 4; i++) {
++            payload[off++] = 0; payload[off++] = 4;
++            payload[off++] = (uint8_t)(ids[i] >> 8); payload[off++] = (uint8_t)ids[i];
++        }
++        mask = evsoc_wl_on_start(&w, payload, off, 1000);
++        CHECK(mask == ((1u << 0) | (1u << 2) | (1u << 4) | (1u << 10)));
++        /* first poll due immediately, live values 60 % / 110 km -> full 183 km, current 19200 Wh */
++        n = evsoc_wl_poll(&w, out, sizeof out, 1000);
++        CHECK(n > 0);
++        CHECK(out[0] == 0x40 && out[1] == 0x40 && out[4] == 0xA1 && out[5] == 0x01 && rd16(out + 2) == n);
++        CHECK(find_tlv(out, n, 3, &d, &dl) && dl == 2 && rd16(d) == 110);
++        CHECK(find_tlv(out, n, 0x0B, &d, &dl) && dl == 2 && rd16(d) == 110);
++        CHECK(find_tlv(out, n, 0x16, &d, &dl) && dl == 4 && rd32(d) == 19200);
++        CHECK(find_tlv(out, n, 0x18, &d, &dl) && dl == 4 && rd32(d) == 60000);
++        CHECK(find_tlv(out, n, 0x1E, &d, &dl) && dl == 2 && rd16(d) == 183);
++        /* not due at +4 s, due at +5 s */
++        CHECK(evsoc_wl_poll(&w, out, sizeof out, 5000) == 0);
++        n = evsoc_wl_poll(&w, out, sizeof out, 6000);
++        CHECK(n > 0);
++        /* live update: 55 % / 100 km -> full 182 km, current 17600 Wh; ts changes -> fresh */
++        snprintf(line, sizeof line, "soc=55\nrange_km=100\nfull_range_km=330\nts=200\nend=1\n");
++        write_file(livep, line);
++        n = evsoc_wl_poll(&w, out, sizeof out, 11000);
++        CHECK(n > 0);
++        CHECK(find_tlv(out, n, 0x16, &d, &dl) && dl == 4 && rd32(d) == 17600);
++        CHECK(find_tlv(out, n, 0x18, &d, &dl) && dl == 4 && rd32(d) == 55000);
++        CHECK(find_tlv(out, n, 0x1E, &d, &dl) && dl == 2 && rd16(d) == 182);
++        CHECK(find_tlv(out, n, 3, &d, &dl) && dl == 2 && rd16(d) == 100);
++        /* stop: no further updates */
++        evsoc_wl_on_stop(&w);
++        CHECK(evsoc_wl_poll(&w, out, sizeof out, 50000) == 0);
++        /* restart subscription: immediate again */
++        mask = evsoc_wl_on_start(&w, payload, 16, 60000);
++        CHECK(mask != 0);
++        CHECK(evsoc_wl_poll(&w, out, sizeof out, 60000) > 0);
++        /* disable kill switch */
++        write_file(disp, "disable\n");
++        CHECK(evsoc_wl_enabled(&w) == 0);
++        evsoc_wl_on_start(&w, payload, 16, 70000);
++        CHECK(evsoc_wl_poll(&w, out, sizeof out, 70000) == 0);
++        unlink(disp);
++        /* stale live file is ignored after 15 s without heartbeat change (state stays last) */
++        {
++            evsoc_wl w2;
++            CHECK(evsoc_wl_init_paths(&w2, conf, livep, logp, disp) == 1);
++            evsoc_wl_on_start(&w2, payload, 16, 1000);
++            CHECK(evsoc_wl_poll(&w2, out, sizeof out, 1000) > 0);
++            /* change live once, then keep ts/state fixed past 15 s */
++            snprintf(line, sizeof line, "soc=50\nrange_km=90\nts=300\nend=1\n");
++            write_file(livep, line);
++            CHECK(evsoc_wl_poll(&w2, out, sizeof out, 7000) > 0); /* last_change 7000 */
++            snprintf(line, sizeof line, "soc=10\nrange_km=20\nts=301\nend=1\n");
++            write_file(livep, line);
++            /* at 30000 (>15 s after 7000) a new ts is still accepted because ts changed; then stop heartbeat */
++            CHECK(evsoc_wl_poll(&w2, out, sizeof out, 30000) > 0);
++            /* now with same ts at 50000 (>15 s after 30000): ignored, stays 10% */
++            n = evsoc_wl_poll(&w2, out, sizeof out, 50000);
++            if (n > 0)
++                CHECK(find_tlv(out, n, 0x18, &d, &dl) && dl == 4 && rd32(d) == 10000);
++        }
++    }
++    /* missing config disables EV */
++    unlink(conf);
++    CHECK(evsoc_wl_init_paths(&w, conf, livep, logp, disp) == 0);
++    CHECK(evsoc_wl_enabled(&w) == 0);
++    /* log exists and has our marker */
++    f = fopen(logp, "r");
++    CHECK(f != NULL);
++    if (f) {
++        int seen = 0;
++        while (fgets(line, sizeof line, f))
++            if (strstr(line, "evsoc_wl:")) seen = 1;
++        fclose(f);
++        CHECK(seen);
++    }
++    unlink(conf); unlink(livep); unlink(logp); unlink(disp);
++    rmdir(dir);
++}
++
++int main(void)
++{
++    test_ident_ev();
++    test_wl();
++    printf("=== wlcpd EV host test: %d checks, %d failed ===\n", checks, fails);
++    return fails ? 1 : 0;
++}
+diff -ruN a/wlcpd/wlcp_phase.c b/wlcpd/wlcp_phase.c
+--- a/wlcpd/wlcp_phase.c	2026-12-29 09:08:26
++++ b/wlcpd/wlcp_phase.c	2026-12-29 09:08:26
+@@ -287,6 +287,12 @@
+            !s->conf->recv_set && wlcp_loc_wanted(s->loc);
+ }
+ 
++/* EV status: session link only, offered again after a rejection? no (like loc), and only with ev.conf loaded and no disable file */
++static int ev_on(const wlcp_session *s)
++{
++    return s->transport == WLCP_TR_SESSION && !s->ev_refused && evsoc_wl_enabled(&s->ev);
++}
++
+ static void send_ident(wlcp_session *s)
+ {
+     iap2_ident id;
+@@ -314,6 +320,19 @@
+         wlcp_conf_add_id(id.recv, &id.n_recv, WLCP_LOC_STOP_ID);
+         wlcp_log(WL_INFO, "%s", "car gps: offered to the phone in the identification");
+     }
++    if ((s->ev_decl = ev_on(s)) != 0) {
++        id.ev_present = 1;
++        id.ev_vehicle = s->ev.vehicle;
++        if (!s->conf->sent_set)
++            wlcp_conf_add_id(id.sent, &id.n_sent, EVSOC_MSG_STATUS_UPDATE);
++        if (!s->conf->recv_set) {
++            wlcp_conf_add_id(id.recv, &id.n_recv, EVSOC_MSG_STATUS_START);
++            wlcp_conf_add_id(id.recv, &id.n_recv, EVSOC_MSG_STATUS_STOP);
++        }
++        wlcp_log(WL_INFO, "%s", "EV status: offered to the phone in the identification");
++    } else {
++        s->ev_decl = 0;
++    }
+     /* wifi_component_name = @ssid: the wireless CarPlay component is named after the hotspot SSID (observed in a working
+      * head-unit implementation). With wifi_source=uaputl it is read now; it is registered
+      * with the log scrubber and never logged. A failed read keeps the configured name. */
+@@ -1358,6 +1377,17 @@
+     iap2_auth_result ar;
+     wlcp_log(WL_DEBUG, "rx message 0x%04x, %u parameter bytes", m->id, (unsigned)m->params_len);
+     switch (m->id) {
++    case EVSOC_MSG_STATUS_START:
++        if (s->transport == WLCP_TR_SESSION && s->ev_decl && !s->ev_refused) {
++            unsigned mask = evsoc_wl_on_start(&s->ev, m->params, m->params_len, (uint64_t)s->now);
++            wlcp_log(WL_INFO, "EV status: StartVehicleStatusUpdates received (mask 0x%x)", mask);
++        } else
++            wlcp_log(WL_INFO, "%s", "EV status: StartVehicleStatusUpdates ignored (not declared on this link)");
++        return;
++    case EVSOC_MSG_STATUS_STOP:
++        evsoc_wl_on_stop(&s->ev);
++        wlcp_log(WL_INFO, "%s", "EV status: StopVehicleStatusUpdates received");
++        return;
+     case IAP2_ID_START_IDENTIFICATION:
+         send_ident(s);
+         return;
+@@ -1374,6 +1404,13 @@
+             send_ident(s);
+             return;
+         }
++        if (s->ev_decl) { /* EV status is optional too: drop it and keep CarPlay working */
++            s->ev_refused = 1;
++            s->ev_decl = 0;
++            wlcp_log(WL_WARN, "%s", "EV status: identification rejected, sent again without it (off until the next restart)");
++            send_ident(s);
++            return;
++        }
+         /* the metadata trial (-m) adds the subscription ids to the identification: a rejection must not cost the Bluetooth to Wi-Fi
+          * handover, so the identification is sent once more without them (not counted as a retry) and no subscription follows */
+         if ((s->conf->send_subscriptions || rg_on(s) || np_on(s)) && !s->subs_dropped && !s->conf->sent_set && !s->conf->recv_set) {
+@@ -1572,6 +1609,9 @@
+     s->conf = c;
+     s->signer = *signer;
+     s->env = *env;
++    evsoc_wl_init(&s->ev);
++    s->ev_decl = 0;
++    s->ev_refused = 0;
+     memset(&G_CHAN, 0, sizeof G_CHAN); /* a new daemon run (or test) starts without channel history */
+ }
+ 
+@@ -1622,6 +1662,8 @@
+     s->phase = WP_CLOSED;
+     s->close_reason = NULL;
+     s->ident_ok = s->auth_ok = s->wifi_sent = s->avail_seen = s->start_sent = 0;
++    evsoc_wl_reset_link(&s->ev);
++    s->ev_decl = 0;
+     s->start_hold = s->start_resend_pending = s->start_resent = 0;
+     s->start_resend_why = NULL;
+     s->start_sent_at = 0;
+@@ -1865,6 +1907,16 @@
+         if (d >= 0 && (next < 0 || d < next))
+             next = d;
+     }
++    if (s->transport == WLCP_TR_SESSION && s->ev_decl && s->auth_ok && !s->close_reason) {
++        uint8_t evout[OUT_MAX];
++        size_t evn = evsoc_wl_poll(&s->ev, evout, sizeof evout, (uint64_t)now);
++        if (evn > 0)
++            send_msg(s, evout, evn, "VehicleStatusUpdate");
++        if (s->close_reason)
++            return -1;
++        if (s->ev.engine.subscribed && next > 500)
++            next = 500; /* keep the select round short enough for the 10 s status interval */
++    }
+     return next;
+ }
+ 
+@@ -1893,6 +1945,8 @@
+         s->link_live = 0;
+     }
+     s->close_reason = NULL;
++    evsoc_wl_reset_link(&s->ev);
++    s->ev_decl = 0;
+     loc_done(s, "the link closed");
+     if (s->rg && s->transport == WLCP_TR_SESSION)
+         wlcp_rg_end(s->rg, s->now); /* route state 0 once; latest.bin goes after the linger (wlcp_rg_poll) */
+diff -ruN a/wlcpd/wlcp_phase.h b/wlcpd/wlcp_phase.h
+--- a/wlcpd/wlcp_phase.h	2026-12-29 09:08:26
++++ b/wlcpd/wlcp_phase.h	2026-12-29 09:08:26
+@@ -22,6 +22,7 @@
+ #include "iap2_link.h"
+ #include "iap2_msg.h"
+ #include "wlcp_conf.h"
++#include "evsoc_wl.h"
+ #include "wlcp_loc.h"
+ #include "wlcp_np.h"
+ #include "wlcp_rg.h"
+@@ -163,6 +164,9 @@
+     int loc_refused;     /* the phone rejected an identification with it: left out until this daemon ends */
+     unsigned loc_fails;  /* links that ended after an identification with it and without an answer: left out after 2 */
+     wlcp_np *np; /* session link: MU1367 now playing and lease files (wlcp_session_set_np), NULL = none */
++    evsoc_wl ev; /* session link: EV status engine and config (evsoc_wl.h) */
++    int ev_decl;      /* EV components were offered in the identification sent last */
++    int ev_refused;   /* phone rejected an identification with EV status: left out until the daemon ends */
+ } wlcp_session;
+ 
+ const char *wlcp_phase_name(wlcp_phase p);

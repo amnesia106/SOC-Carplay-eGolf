@@ -30,6 +30,7 @@ This plugin teaches the iPhone what the e-Golf already knows: how full the tract
 - **Live SoC** from the car's own HMI (`DSICarHybrid` / `DSICarEco`) → Apple Maps **Vehicles** page and EV routing (no static values, updates while driving).
 - **Apple Maps EV routing** on CarPlay: estimated battery on arrival and automatic charging stops, using the car's live SoC/range and editable charging/consumption models.
 - **AID map stays untouched**: CarPlay Maps keeps mirroring the Apple Maps cluster stream to the Active Info Display.
+- **Native wireless CarPlay (CarPlay Maps v1.7.3)** is supported too: the installer swaps in an EV-enabled `wlcpd` (built from the GPL-3.0 open wireless source) with the same live feed, backup and rollback. Cable, SmartDongle and native wireless all feed Apple Maps.
 - **Fail-closed installer** with SHA-256 checks, backups, rollback and an uninstaller.
 - Everything runs through a **Green Engineering Menu (GEM)** menu entry on the unit.
 
@@ -72,14 +73,15 @@ Currently supported (fail-closed — anything else is refused before the first w
 | HMI | `/ifs/lsd.jxe` size 55 840 541 bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
 | CarPlay Maps | **v1.7.0-e** (tested in car) and **v1.7.3** (same driver/config hashes; use the [CarPlay Maps update](#updating-carplay-maps) detach/reattach steps), driver `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
 | CarPlay Maps config | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
+| CarPlay Maps v1.7.3 wireless `wlcpd` | stock `/mnt/app/wlcp/bt/wlcpd` SHA-256 `62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`, 187 108 bytes; replaced by EV build `5ef71d4b6c1e35c071e6f87b6b1e7ad133debf40af9054a04759888afc0f001b` when exact stock found (other versions left untouched) |
 | Stock `mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installed |
 | Phone | iPhone with CarPlay (EV routing set up) |
-| Connection | USB cable directly to the unit **or** a CarPlay SmartDongle — both tested and working |
+| Connection | USB cable, CarPlay SmartDongle **or** CarPlay Maps v1.7.3 native wireless (EV-enabled `wlcpd`, see [`wireless/`](wireless/)) |
 
 Other firmware trains (e.g. P4521) or CarPlay Maps versions with a different driver/config need new offsets/hashes — see [Open issues](#open-issues).
 
-> **CarPlay Maps v1.7.3 note:** native wireless CarPlay uses its own iAP2 stack (`wlcpd`/`airplayd`) and does not run the `mm-ipod` hook. EV routing therefore works over **USB cable or CarPlay SmartDongle**, but **not yet over native wireless CarPlay** — Apple Maps then shows the e-Golf without CCS2/Mennekes and reports no EV routes. Tracked in [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
+> **CarPlay Maps v1.7.3 note:** native wireless CarPlay uses its own iAP2 stack in `wlcpd`, outside the `mm-ipod` hook. The EV installer therefore also replaces the exact v1.7.3 stock `wlcpd` with an EV-enabled build (same `ev.conf`/`/dev/shmem/evsoc.live` feed, backed up and restored on detach/uninstall). If another `wlcpd` version is found, it is left untouched and EV routing stays cable/SmartDongle-only. See [`wireless/`](wireless/) and [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
 
 ---
 
@@ -93,8 +95,8 @@ Other firmware trains (e.g. P4521) or CarPlay Maps versions with a different dri
    Existing `Custom/` and `Toolbox/` files are not overwritten.
 2. **In the car:** insert the SD card, open the **Green Engineering Menu** and run **Update toolbox** once. This installs the small GEM helper scripts under `/mnt/app/eso/hmi/engdefs/` and adds:
    **MQB Coding → Customization → EV-Status**.
-3. Open **EV-Status** and choose **EV-Status installieren / aktualisieren**. The installer checks every hash (firmware, driver, config, stock `mm-ipod`, payload), backs up the stock `mm-ipod` and `lsd.sh`, installs the files and adds `EvSocFeed.jar` to the boot classpath.
-   Success ends with `EVSOC_INSTALL_OK`. Logs are written to `Log/evsoc/` on the SD card.
+3. Open **EV-Status** and choose **EV-Status installieren / aktualisieren**. The installer checks every hash (firmware, driver, config, stock `mm-ipod`, payload), backs up the stock `mm-ipod`, `lsd.sh` and (when the exact v1.7.3 stock `wlcpd` is present) the CarPlay Maps wireless `wlcpd`, installs the files, adds `EvSocFeed.jar` to the boot classpath and activates the EV `wlcpd`.
+   Success ends with `EVSOC_INSTALL_OK` (or a warning if an unknown `wlcpd` was left untouched). Logs are written to `Log/evsoc/` on the SD card.
 4. **Reboot the unit** (Toolbox → Reboot unit or hold the power knob).
 5. **iPhone:** connect to CarPlay — either by USB cable directly or through a CarPlay SmartDongle (both tested). If EV routing was not set up before, open Apple Maps on the iPhone while connected:
    - Maps → profile → **Vehicles**: the e-Golf should appear with its live SoC and connector type CCS2/Mennekes.
@@ -103,15 +105,15 @@ Other firmware trains (e.g. P4521) or CarPlay Maps versions with a different dri
 
 ### Updating CarPlay Maps
 
-CarPlay Maps updates (for example **v1.7.0-e → v1.7.3**) remove their old wireless layer first and verify `lsd.sh` against that layer's installed file hashes. Our `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:` entry makes that check fail (`INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED`), so detach it first and reattach it afterwards:
+CarPlay Maps updates (for example **v1.7.0-e → v1.7.3**) remove their old wireless layer first and verify `lsd.sh` and `/mnt/app/wlcp/bt/wlcpd` against that layer's installed file hashes. Our `EvSocFeed.jar` boot entry and EV `wlcpd` make that check fail (`INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED`), so detach both first and reattach them afterwards:
 
 1. **Update toolbox** from the new CarPlay Maps SD (GEM → Update toolbox) so the EV-Status helper scripts are refreshed.
 2. **Detach the EV boot entry:** GEM → **MQB Coding → Customization → EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln**, or run on the unit:
    `/bin/ksh /fs/sda0/Custom/evsoc/installer/detach.sh`
    
-   It removes only our token from `lsd.sh`, verifies the result against the installed CarPlay Maps wireless layer's `installed.index` hash and reports `EVSOC_DETACH_OK`. EV files, `mm-ipod` launcher and backups stay in place; the live feed is paused and the hook falls back to the static values in `ev.conf` until reattached.
+   It removes only our token from `lsd.sh`, restores the stock `wlcpd` if the EV one was active, verifies both against the installed CarPlay Maps wireless layer's `installed.index` hashes and reports `EVSOC_DETACH_OK`. EV files, `mm-ipod` launcher and backups stay in place; the live feed is paused and the hook falls back to the static values in `ev.conf` until reattached.
 3. **Run the CarPlay Maps update** exactly as described in its `START_HERE.md` (phones off, repeat INSTALL and restarts until it reports `V173_COMPLETE`, or the equivalent final line of the new release).
-4. **Reattach and verify:** GEM → **EV-Status → EV-Status installieren / aktualisieren** (`EVSOC_INSTALL_OK`, refreshes `/mnt/app/evsoc/backup/lsd.sh.orig` to the new CarPlay Maps `lsd.sh`), reboot, then check **Status**: it must show `lsd.sh live feed: ACTIVE`.
+4. **Reattach and verify:** GEM → **EV-Status → EV-Status installieren / aktualisieren** (`EVSOC_INSTALL_OK`, refreshes `/mnt/app/evsoc/backup/lsd.sh.orig` to the new CarPlay Maps `lsd.sh` and reinstalls the EV `wlcpd`), reboot, then check **Status**: it must show `lsd.sh live feed: ACTIVE` and `wireless wlcpd: EV-PATCHED`.
 
 The driver `ipod-drvr-iap2.so` and `/mnt/system/etc/mm/iap2.cfg` are byte-identical between v1.7.0-e and v1.7.3, so the EV installer's hash checks pass unchanged. Detach fails closed without touching `lsd.sh` if its result does not match the CarPlay Maps receipt.
 
@@ -130,10 +132,12 @@ Immediate kill switch without uninstalling: create `/mnt/app/evsoc/disable` and 
 | `/mnt/app/evsoc/` | new: hook, launcher copy, `EvSocFeed.jar`, `iap2.cfg`, `ev.conf`, `evsoc_verify`, `SHA256SUMS` | removed by uninstall |
 | `/mnt/app/evsoc/backup/mm-ipod.stock` | copy of stock `mm-ipod` | restored by uninstall; extra off-device copy on SD under `Log/evsoc/mm-ipod.stock.backup` |
 | `/mnt/app/evsoc/backup/lsd.sh.orig` | copy of `lsd.sh` before the boot-classpath edit; refreshed on reattach after a CarPlay Maps update | installer rollback uses a per-run pre-install snapshot |
+| `/mnt/app/evsoc/backup/wlcpd.stock` | copy of stock CarPlay Maps v1.7.3 `wlcpd` (only when exact stock hash found) | restored by detach/uninstall; extra copy on SD under `Log/evsoc/wlcpd.stock.backup` |
 | `/mnt/app/armle/usr/sbin/mm-ipod` | replaced by the launcher wrapper | stock restored by uninstall |
+| `/mnt/app/wlcp/bt/wlcpd` | replaced by the EV-enabled `wlcpd` when the exact v1.7.3 stock binary is present (wireless EV status) | stock restored by detach/uninstall; other versions are left untouched |
 | `/mnt/app/eso/hmi/lsd/lsd.sh` | one `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:` entry added to the existing `BOOTCLASSPATH` prepend line | token removed by uninstall |
 | `/mnt/app/eso/hmi/engdefs/evsoc.esd`, `scripts/mqb/evsoc_*.sh` | GEM menu helpers (after Update toolbox) | harmless; can be deleted manually |
-| `ipod-drvr-iap2.so`, `/mnt/system/etc/mm/iap2.cfg`, `core.so`, `dio_manager`, CarPlay JARs, HMI JARs, coding, cluster | **not modified** | — |
+| `ipod-drvr-iap2.so`, `/mnt/system/etc/mm/iap2.cfg`, `core.so`, `dio_manager`, CarPlay JARs, HMI JARs, other `wlcpd` versions, coding, cluster | **not modified** | — |
 
 The installer aborts before touching anything if a hash, layout or syntax check fails. It writes through temporary files and renames them only after verification.
 
@@ -178,6 +182,11 @@ QNX 6.5 ARMv7 cross-build (needs Docker and the
 ./build-qnx.sh   # builds libev_mu1367.so, mm-ipod, evsoc_verify twice and compares hashes
 ```
 
+The EV-enabled wireless `wlcpd` is built from the GPL-3.0 openwl source with
+the patch in [`wireless/`](wireless/); the prebuilt binary is part of the
+payload. `make test` covers the EV wireless helpers as well as the installer,
+detach and uninstall paths including the wireless `wlcpd` backup/restore.
+
 `EvSocFeed.jar` is a prebuilt shim for the MU1367 HMI `H29.319.75`; its own helper
 source is in `livefeed/src/evsoc/feed/EvSocFeed.java`. It is not rebuilt from this
 repository because the stock HMI class it extends is proprietary.
@@ -188,9 +197,10 @@ Repository layout:
 ├── src/                 C core, live parser, LD_PRELOAD hook, launcher, verifier, SHA-256
 ├── tests/               host tests
 ├── livefeed/            EvSocFeed helper source + notes on the prebuilt JAR
-├── installer/           install/uninstall/status/dump scripts, GEM wrappers, payload, host tests
-│   ├── payload/         prebuilt QNX binaries, EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
+├── installer/           install/uninstall/detach/status/dump scripts, GEM wrappers, payload, host tests
+│   ├── payload/         prebuilt QNX binaries (incl. EV wlcpd), EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
 │   └── sd/              ready-to-copy SD tree
+├── wireless/            GPL-3.0 patch + build notes for the EV-enabled wlcpd
 ├── config/              example fallback config
 ├── tools/               driver layout checker
 └── docs/images/         screenshots
@@ -206,6 +216,8 @@ Repository layout:
 | Install refuses with `LSD_SH_LAYOUT_UNSUPPORTED` | `lsd.sh` layout differs; do not force it. |
 | CarPlay Maps update fails with `INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED` | EV boot entry was still attached. Run **EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln** first (must end with `EVSOC_DETACH_OK`), then repeat INSTALL/restart as the CarPlay Maps guide says. |
 | Status shows `lsd.sh live feed: DETACHED` or Apple Maps shows the fallback 77 % / 168 km | Detached for a CarPlay Maps update. Run **EV-Status → EV-Status installieren / aktualisieren**, reboot, check **Status** shows `ACTIVE`. |
+| Status shows `wireless wlcpd: STOCK` or `DIFF` | Wireless EV daemon is not active. `STOCK` after an update: run **EV-Status installieren / aktualisieren** and reboot. `DIFF` or install warning about skipped wireless path: the installed CarPlay Maps `wlcpd` is not the supported v1.7.3 stock hash; it was left untouched (cable/SmartDongle EV routing still works). |
+| Wireless CarPlay shows no CCS2/Mennekes or “Keine Routen für E-Fahrzeuge” | Check **Status**: `lsd.sh live feed: ACTIVE` **and** `wireless wlcpd: EV-PATCHED`, then reboot once so `wlcpd` restarts. With `STOCK`/`DIFF` wireless EV routing is inactive; use cable or SmartDongle. |
 | Apple Maps still shows 77 % / 168 km | Live feed not active. Run GEM → EV-Status → **Status** and inspect `Log/evsoc/latest-status.log`: `evsoc.live` must exist (`soc=…`, `range_km=…`, `end=1`) and `evsoc.log` must contain `live_values_applied`. |
 | `evsoc.live` missing | HMI did not load `EvSocFeed.jar` (check `lsd.sh` entry and reboot) or `/dev/shmem` write failed. |
 | Vehicles list missing in Apple Maps | Forget and reconnect CarPlay on the iPhone, then open Apple Maps while connected. |
@@ -238,6 +250,7 @@ Tracked on GitHub:
 - [samrum/egmp-carplay-ev-routing](https://github.com/samrum/egmp-carplay-ev-routing) — iAP2 EV fields/contracts reference
 - [brisoleg/e-golf-mib2](https://github.com/brisoleg/e-golf-mib2) — MU1367 AID / launcher / stock hash reference
 - [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) / omonob — CarPlay Maps VC integration for MU1367/AID 791
+- [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) — GPL-3.0 open wireless CarPlay receiver (`wlcpd`/`airplayd`) that the EV wireless patch extends
 - [luka-dev/qnx65-armv7-toolchain](https://github.com/luka-dev/qnx65-armv7-toolchain) — QNX 6.5 cross-toolchain
 - [jilleb/mib2-toolbox](https://github.com/jilleb/mib2-toolbox) — Green Engineering Menu / Toolbox
 
@@ -272,6 +285,7 @@ Dieses Plugin bringt dem iPhone bei, was der e-Golf ohnehin schon weiß: wie vol
 - **Live-SoC** aus dem HMI des Fahrzeugs (`DSICarHybrid` / `DSICarEco`) → Apple Maps **Fahrzeuge**-Seite und EV-Routing (keine statischen Werte, Aktualisierung während der Fahrt).
 - **Apple Maps EV-Routing** auf CarPlay: geschätzter Akkustand bei Ankunft und automatische Ladestopps, basierend auf Live-SoC/Reichweite und editierbaren Lade-/Verbrauchsmodellen.
 - **AID-Karte bleibt unangetastet**: CarPlay Maps spiegelt weiterhin den Apple-Maps-Cluster-Stream auf das Active Info Display.
+- **Natives Wireless-CarPlay (CarPlay Maps v1.7.3)** wird ebenfalls unterstützt: Der Installer tauscht ein EV-fähiges `wlcpd` (aus der GPL-3.0-OpenWL-Quelle gebaut) mit demselben Live-Feed, Backup und Rollback ein. Kabel, SmartDongle und natives Wireless speisen Apple Maps.
 - **Fail-closed-Installer** mit SHA-256-Prüfungen, Backups, Rollback und Uninstaller.
 - Alles läuft über einen Eintrag im **Green Engineering Menu (GEM)** auf der Unit.
 
@@ -310,14 +324,15 @@ Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzu
 | HMI | `/ifs/lsd.jxe` 55 840 541 Bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
 | CarPlay Maps | **v1.7.0-e** (im Auto getestet) und **v1.7.3** (gleiche Treiber-/Config-Hashes; Schritte zum [Abkoppeln/Wiederanbinden](#carplay-maps-aktualisieren) beachten), Treiber `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
 | CarPlay-Maps-Konfiguration | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
+| CarPlay-Maps-v1.7.3-Wireless-`wlcpd` | Stock `/mnt/app/wlcp/bt/wlcpd` SHA-256 `62153a275a9fa1f818883f11470b6f33f6d896804e5a5b630e2a60d6940d3dbb`, 187 108 Bytes; wird bei exaktem Stock-Hash durch den EV-Build `5ef71d4b6c1e35c071e6f87b6b1e7ad133debf40af9054a04759888afc0f001b` ersetzt (andere Versionen bleiben unberührt) |
 | Stock-`mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 Bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installiert |
 | Telefon | iPhone mit CarPlay (EV-Routing eingerichtet) |
-| Verbindung | USB-Kabel direkt an der Unit **oder** CarPlay-SmartDongle – beides getestet und funktioniert |
+| Verbindung | USB-Kabel, CarPlay-SmartDongle **oder** natives Wireless-CarPlay ab CarPlay Maps v1.7.3 (EV-fähiges `wlcpd`, siehe [`wireless/`](wireless/)) |
 
 Andere Firmware-Stände (z. B. P4521) oder CarPlay-Maps-Versionen mit anderem Treiber/anderer Config benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
 
-> **Hinweis zu CarPlay Maps v1.7.3:** Das native Wireless-CarPlay nutzt einen eigenen iAP2-Stack (`wlcpd`/`airplayd`) und läuft nicht über den `mm-ipod`-Hook. EV-Routing funktioniert deshalb per **USB-Kabel oder CarPlay-SmartDongle**, aber **noch nicht über natives Wireless-CarPlay** – Apple Maps zeigt den e-Golf dann ohne CCS2/Mennekes und meldet keine EV-Routen. Verfolgt in [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
+> **Hinweis zu CarPlay Maps v1.7.3:** Das native Wireless-CarPlay nutzt einen eigenen iAP2-Stack in `wlcpd` außerhalb des `mm-ipod`-Hooks. Der EV-Installer ersetzt deshalb auch das exakte v1.7.3-Stock-`wlcpd` durch einen EV-fähigen Build (gleicher `ev.conf`-/`/dev/shmem/evsoc.live`-Feed, mit Backup und Wiederherstellung beim Abkoppeln/Deinstallieren). Bei einer anderen `wlcpd`-Version bleibt diese unberührt und EV-Routing läuft nur per Kabel/SmartDongle. Siehe [`wireless/`](wireless/) und [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
 
 ## Installation
 
@@ -328,8 +343,8 @@ Andere Firmware-Stände (z. B. P4521) oder CarPlay-Maps-Versionen mit anderem Tr
    
    Vorhandene Dateien unter `Custom/` und `Toolbox/` werden nicht überschrieben.
 2. **Im Auto:** SD einstecken, **Green Engineering Menu** öffnen und einmal **Update toolbox** ausführen. Damit werden die kleinen GEM-Helferskripte unter `/mnt/app/eso/hmi/engdefs/` installiert und der Menüpunkt **MQB Coding → Customization → EV-Status** erscheint.
-3. **EV-Status** öffnen und **EV-Status installieren / aktualisieren** wählen. Der Installer prüft alle Hashes (Firmware, Treiber, Config, Stock-`mm-ipod`, Payload), sichert Stock-`mm-ipod` und `lsd.sh`, installiert die Dateien und hängt `EvSocFeed.jar` an den Boot-Classpath.
-   Erfolg endet mit `EVSOC_INSTALL_OK`. Logs landen auf der SD unter `Log/evsoc/`.
+3. **EV-Status** öffnen und **EV-Status installieren / aktualisieren** wählen. Der Installer prüft alle Hashes (Firmware, Treiber, Config, Stock-`mm-ipod`, Payload), sichert Stock-`mm-ipod`, `lsd.sh` und (wenn das exakte v1.7.3-Stock-`wlcpd` vorhanden ist) das CarPlay-Maps-Wireless-`wlcpd`, installiert die Dateien, hängt `EvSocFeed.jar` an den Boot-Classpath und aktiviert das EV-`wlcpd`.
+   Erfolg endet mit `EVSOC_INSTALL_OK` (bzw. einer Warnung, wenn eine unbekannte `wlcpd`-Version unberührt blieb). Logs landen auf der SD unter `Log/evsoc/`.
 4. **Unit neu starten** (Toolbox → Reboot unit oder Powertaste gedrückt halten).
 5. **iPhone:** mit CarPlay verbinden – per USB-Kabel direkt oder über einen CarPlay-SmartDongle (beides getestet). Falls EV-Routing noch nicht eingerichtet war, Apple Maps auf dem iPhone bei bestehender Verbindung öffnen:
    - Karten → Profil → **Fahrzeuge**: Der e-Golf sollte mit Live-SoC und Steckertyp CCS2/Mennekes erscheinen.
@@ -338,15 +353,15 @@ Andere Firmware-Stände (z. B. P4521) oder CarPlay-Maps-Versionen mit anderem Tr
 
 ### CarPlay Maps aktualisieren
 
-CarPlay-Maps-Updates (z. B. **v1.7.0-e → v1.7.3**) entfernen zuerst ihre alte Wireless-Schicht und prüfen dabei `lsd.sh` gegen die gespeicherten Hashes dieser Schicht. Unser `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:`-Eintrag lässt diese Prüfung scheitern (`INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED`). Deshalb vorher abkoppeln und danach wieder anbinden:
+CarPlay-Maps-Updates (z. B. **v1.7.0-e → v1.7.3**) entfernen zuerst ihre alte Wireless-Schicht und prüfen dabei `lsd.sh` und `/mnt/app/wlcp/bt/wlcpd` gegen die gespeicherten Hashes dieser Schicht. Unser `EvSocFeed.jar`-Boot-Eintrag und das EV-`wlcpd` lassen diese Prüfung scheitern (`INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED`). Deshalb vorher beide abkoppeln und danach wieder anbinden:
 
 1. **Update toolbox** von der neuen CarPlay-Maps-SD (GEM → Update toolbox), damit die EV-Status-Helferskripte aktualisiert werden.
 2. **EV-Boot-Eintrag abkoppeln:** GEM → **MQB Coding → Customization → EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln**, oder auf der Unit:
    `/bin/ksh /fs/sda0/Custom/evsoc/installer/detach.sh`
    
-   Entfernt nur unseren Token aus `lsd.sh`, prüft das Ergebnis gegen den `installed.index`-Hash der installierten CarPlay-Maps-Wireless-Schicht und meldet `EVSOC_DETACH_OK`. EV-Dateien, `mm-ipod`-Launcher und Backups bleiben erhalten; der Live-Feed pausiert und der Hook nutzt bis zum Wiederanbinden die statischen Werte aus `ev.conf`.
+   Entfernt nur unseren Token aus `lsd.sh`, stellt das Stock-`wlcpd` wieder her, falls das EV-`wlcpd` aktiv war, prüft beides gegen die `installed.index`-Hashes der installierten CarPlay-Maps-Wireless-Schicht und meldet `EVSOC_DETACH_OK`. EV-Dateien, `mm-ipod`-Launcher und Backups bleiben erhalten; der Live-Feed pausiert und der Hook nutzt bis zum Wiederanbinden die statischen Werte aus `ev.conf`.
 3. **CarPlay-Maps-Update ausführen** – genau nach dessen `START_HERE.md` (Telefone aus, INSTALL und Neustarts wiederholen, bis es `V173_COMPLETE` bzw. die entsprechende Abschlusszeile der neuen Version meldet).
-4. **Wieder anbinden und prüfen:** GEM → **EV-Status → EV-Status installieren / aktualisieren** (`EVSOC_INSTALL_OK`, aktualisiert `/mnt/app/evsoc/backup/lsd.sh.orig` auf die neue CarPlay-Maps-`lsd.sh`), neu starten, dann **Status** prüfen: dort muss `lsd.sh live feed: ACTIVE` stehen.
+4. **Wieder anbinden und prüfen:** GEM → **EV-Status → EV-Status installieren / aktualisieren** (`EVSOC_INSTALL_OK`, aktualisiert `/mnt/app/evsoc/backup/lsd.sh.orig` auf die neue CarPlay-Maps-`lsd.sh` und installiert das EV-`wlcpd` erneut), neu starten, dann **Status** prüfen: dort müssen `lsd.sh live feed: ACTIVE` und `wireless wlcpd: EV-PATCHED` stehen.
 
 Treiber `ipod-drvr-iap2.so` und `/mnt/system/etc/mm/iap2.cfg` sind zwischen v1.7.0-e und v1.7.3 byte-identisch, daher laufen die Hash-Prüfungen des EV-Installers unverändert durch. Das Abkoppeln bricht ohne Änderung an `lsd.sh` ab, falls das Ergebnis nicht zum CarPlay-Maps-Receipt passt.
 
@@ -363,10 +378,12 @@ Sofort-Schalter ohne Deinstallation: `/mnt/app/evsoc/disable` anlegen und `mm-ip
 | `/mnt/app/evsoc/` | neu: Hook, Launcher-Kopie, `EvSocFeed.jar`, `iap2.cfg`, `ev.conf`, `evsoc_verify`, `SHA256SUMS` | wird bei Deinstallation gelöscht |
 | `/mnt/app/evsoc/backup/mm-ipod.stock` | Kopie des Stock-`mm-ipod` | wird bei Deinstallation wiederhergestellt; zusätzliche Kopie auf der SD unter `Log/evsoc/mm-ipod.stock.backup` |
 | `/mnt/app/evsoc/backup/lsd.sh.orig` | Kopie von `lsd.sh` vor der Boot-Classpath-Änderung; wird beim Wiederanbinden nach einem CarPlay-Maps-Update aktualisiert | Installer-Rollback nutzt einen eigenen Pre-Install-Snapshot |
+| `/mnt/app/evsoc/backup/wlcpd.stock` | Kopie des Stock-`wlcpd` von CarPlay Maps v1.7.3 (nur bei exaktem Stock-Hash) | wird beim Abkoppeln/Deinstallieren wiederhergestellt; zusätzliche Kopie auf SD unter `Log/evsoc/wlcpd.stock.backup` |
 | `/mnt/app/armle/usr/sbin/mm-ipod` | durch Launcher-Wrapper ersetzt | Stock wird bei Deinstallation wiederhergestellt |
+| `/mnt/app/wlcp/bt/wlcpd` | durch EV-fähiges `wlcpd` ersetzt, wenn exaktes v1.7.3-Stock-Binary vorhanden (Wireless-EV-Status) | Stock wird beim Abkoppeln/Deinstallieren wiederhergestellt; andere Versionen bleiben unberührt |
 | `/mnt/app/eso/hmi/lsd/lsd.sh` | ein `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:`-Eintrag in der vorhandenen `BOOTCLASSPATH`-Prepend-Zeile | Eintrag wird bei Deinstallation entfernt |
 | `/mnt/app/eso/hmi/engdefs/evsoc.esd`, `scripts/mqb/evsoc_*.sh` | GEM-Menü-Helfer (nach Update toolbox) | unkritisch, können manuell gelöscht werden |
-| `ipod-drvr-iap2.so`, `/mnt/system/etc/mm/iap2.cfg`, `core.so`, `dio_manager`, CarPlay-JARs, HMI-JARs, Codierung, Cluster | **nicht verändert** | — |
+| `ipod-drvr-iap2.so`, `/mnt/system/etc/mm/iap2.cfg`, `core.so`, `dio_manager`, CarPlay-JARs, HMI-JARs, andere `wlcpd`-Versionen, Codierung, Cluster | **nicht verändert** | — |
 
 Der Installer bricht ab, bevor er etwas anfasst, wenn eine Hash-, Layout- oder Syntaxprüfung fehlschlägt. Geschrieben wird über temporäre Dateien, die erst nach der Verifikation umbenannt werden.
 
@@ -407,6 +424,8 @@ QNX-6.5-ARMv7-Cross-Build (benötigt Docker und das Image
 ./build-qnx.sh   # baut libev_mu1367.so, mm-ipod, evsoc_verify zweimal und vergleicht die Hashes
 ```
 
+Das EV-fähige Wireless-`wlcpd` wird mit dem Patch in [`wireless/`](wireless/) aus der GPL-3.0-OpenWL-Quelle gebaut; das vorgebaute Binary liegt in der Payload. `make test` deckt auch die Wireless-EV-Helfer sowie Installer-, Abkoppel- und Uninstall-Pfade inklusive `wlcpd`-Backup/Wiederherstellung ab.
+
 `EvSocFeed.jar` ist ein vorgebauter Shim für MU1367 HMI `H29.319.75`; der Quellcode der eigenen Hilfsklasse liegt unter `livefeed/src/evsoc/feed/EvSocFeed.java`. Er wird nicht aus diesem Repository neu gebaut, weil die Stock-HMI-Klasse, die er erweitert, proprietär ist.
 
 Repository-Struktur:
@@ -416,8 +435,9 @@ Repository-Struktur:
 ├── tests/               Host-Tests
 ├── livefeed/            EvSocFeed-Hilfsquelle + Hinweise zum vorgebauten JAR
 ├── installer/           Install-/Uninstall-/Detach-/Status-/Dump-Skripte, GEM-Wrapper, Payload, Host-Tests
-│   ├── payload/         vorgebaute QNX-Binaries, EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
+│   ├── payload/         vorgebaute QNX-Binaries (inkl. EV-wlcpd), EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
 │   └── sd/              fertiger SD-Baum zum Kopieren
+├── wireless/            GPL-3.0-Patch + Build-Hinweise für das EV-fähige wlcpd
 ├── config/              Beispiel-Fallback-Konfiguration
 ├── tools/               Treiber-Layout-Prüfer
 └── docs/images/         Screenshots
@@ -431,6 +451,8 @@ Repository-Struktur:
 | Installer bricht ab mit `LSD_SH_LAYOUT_UNSUPPORTED` | `lsd.sh`-Layout weicht ab; nicht erzwingen. |
 | CarPlay-Maps-Update scheitert mit `INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED` | EV-Boot-Eintrag war noch angehängt. Zuerst **EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln** ausführen (muss mit `EVSOC_DETACH_OK` enden), dann INSTALL/Neustart nach CarPlay-Maps-Anleitung wiederholen. |
 | Status zeigt `lsd.sh live feed: DETACHED` oder Apple Maps zeigt die Fallback-Werte 77 % / 168 km | Für ein CarPlay-Maps-Update abgekoppelt. **EV-Status → EV-Status installieren / aktualisieren** ausführen, neu starten, **Status** muss `ACTIVE` zeigen. |
+| Status zeigt `wireless wlcpd: STOCK` oder `DIFF` | Wireless-EV-Daemon nicht aktiv. `STOCK` nach einem Update: **EV-Status installieren / aktualisieren** und neu starten. `DIFF` oder Installer-Warnung „wireless EV support skipped“: Das installierte CarPlay-Maps-`wlcpd` hat nicht den unterstützten v1.7.3-Stock-Hash und blieb unberührt (EV-Routing per Kabel/SmartDongle funktioniert weiter). |
+| Wireless-CarPlay zeigt kein CCS2/Mennekes bzw. „Keine Routen für E-Fahrzeuge“ | **Status** prüfen: `lsd.sh live feed: ACTIVE` **und** `wireless wlcpd: EV-PATCHED`; danach einmal neu starten, damit `wlcpd` neu startet. Bei `STOCK`/`DIFF` ist Wireless-EV-Routing inaktiv; Kabel oder SmartDongle nutzen. |
 | Apple Maps zeigt weiter 77 % / 168 km | Live-Feed nicht aktiv. GEM → EV-Status → **Status** ausführen und `Log/evsoc/latest-status.log` prüfen: `evsoc.live` muss existieren (`soc=…`, `range_km=…`, `end=1`) und `evsoc.log` muss `live_values_applied` enthalten. |
 | `evsoc.live` fehlt | HMI hat `EvSocFeed.jar` nicht geladen (`lsd.sh`-Eintrag prüfen und neu starten) oder Schreiben nach `/dev/shmem` schlug fehl. |
 | Fahrzeugliste fehlt in Apple Maps | CarPlay auf dem iPhone ignorieren und neu verbinden, dann Apple Maps bei bestehender Verbindung öffnen. |
@@ -459,6 +481,7 @@ Auf GitHub verfolgt:
 - [samrum/egmp-carplay-ev-routing](https://github.com/samrum/egmp-carplay-ev-routing) – iAP2-EV-Felder/Vertrags-Referenz
 - [brisoleg/e-golf-mib2](https://github.com/brisoleg/e-golf-mib2) – MU1367-AID-/Launcher-/Stock-Hash-Referenz
 - [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) / omonob – CarPlay-Maps-VC-Integration für MU1367/AID 791
+- [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) – GPL-3.0-Open-Wireless-CarPlay-Empfänger (`wlcpd`/`airplayd`), den der EV-Wireless-Patch erweitert
 - [luka-dev/qnx65-armv7-toolchain](https://github.com/luka-dev/qnx65-armv7-toolchain) – QNX-6.5-Cross-Toolchain
 - [jilleb/mib2-toolbox](https://github.com/jilleb/mib2-toolbox) – Green Engineering Menu / Toolbox
 
