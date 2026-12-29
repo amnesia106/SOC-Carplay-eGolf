@@ -1,7 +1,7 @@
 screen evsoc Customization
 keyValue
     value String sys 0x00000000 0
-    label "MU1367 EV-Status (Kabel-CarPlay, statischer Test 77 %)"
+    label "MU1367 EV-Status (Live-SoC/Reichweite)"
     poll 0
 script
     value sys 1 0x0100 "/eso/hmi/engdefs/scripts/mqb/evsoc_install.sh"
@@ -9,6 +9,9 @@ script
 script
     value sys 1 0x0100 "/eso/hmi/engdefs/scripts/mqb/evsoc_status.sh"
     label "EV-Status Status anzeigen (Log auf SD)"
+script
+    value sys 1 0x0100 "/eso/hmi/engdefs/scripts/mqb/evsoc_detach.sh"
+    label "Vor CarPlay-Maps-Update: EV-Status abkoppeln (danach wieder installieren)"
 script
     value sys 1 0x0100 "/eso/hmi/engdefs/scripts/mqb/evsoc_uninstall.sh"
     label "EV-Status entfernen - Stock mm-ipod zurueck (danach Neustart)"

@@ -15,16 +15,16 @@ done
 rm -rf "$OUT"
 mkdir -p "$OUT/Custom/evsoc/installer/payload" "$OUT/Toolbox/GEM" "$OUT/Toolbox/scripts"
 
-cp "$HERE/install.sh" "$HERE/uninstall.sh" "$HERE/status.sh" "$HERE/dump.sh" "$HERE/gem-action.sh" "$OUT/Custom/evsoc/installer/"
-chmod 755 "$OUT/Custom/evsoc/installer/install.sh" "$OUT/Custom/evsoc/installer/uninstall.sh" \
+cp "$HERE/install.sh" "$HERE/uninstall.sh" "$HERE/detach.sh" "$HERE/status.sh" "$HERE/dump.sh" "$HERE/gem-action.sh" "$OUT/Custom/evsoc/installer/"
+chmod 755 "$OUT/Custom/evsoc/installer/install.sh" "$OUT/Custom/evsoc/installer/uninstall.sh" "$OUT/Custom/evsoc/installer/detach.sh" \
           "$OUT/Custom/evsoc/installer/status.sh" "$OUT/Custom/evsoc/installer/dump.sh" "$OUT/Custom/evsoc/installer/gem-action.sh"
 cp "$HERE/payload/libev_mu1367.so" "$HERE/payload/mm-ipod" "$HERE/payload/evsoc_verify" \
    "$HERE/payload/EvSocFeed.jar" "$HERE/payload/iap2.cfg" "$HERE/payload/ev.conf" "$HERE/payload/SHA256SUMS" \
    "$OUT/Custom/evsoc/installer/payload/"
 
 cp "$HERE/gem/evsoc.esd" "$OUT/Toolbox/GEM/"
-cp "$HERE/gem/evsoc_install.sh" "$HERE/gem/evsoc_uninstall.sh" "$HERE/gem/evsoc_status.sh" "$HERE/gem/evsoc_dump.sh" "$OUT/Toolbox/scripts/"
-chmod 755 "$OUT/Toolbox/scripts/evsoc_install.sh" "$OUT/Toolbox/scripts/evsoc_uninstall.sh" "$OUT/Toolbox/scripts/evsoc_status.sh" "$OUT/Toolbox/scripts/evsoc_dump.sh"
+cp "$HERE/gem/evsoc_install.sh" "$HERE/gem/evsoc_uninstall.sh" "$HERE/gem/evsoc_detach.sh" "$HERE/gem/evsoc_status.sh" "$HERE/gem/evsoc_dump.sh" "$OUT/Toolbox/scripts/"
+chmod 755 "$OUT/Toolbox/scripts/evsoc_install.sh" "$OUT/Toolbox/scripts/evsoc_uninstall.sh" "$OUT/Toolbox/scripts/evsoc_detach.sh" "$OUT/Toolbox/scripts/evsoc_status.sh" "$OUT/Toolbox/scripts/evsoc_dump.sh"
 
 if [ "${1:-}" = "--to" ]; then
     SD="${2:-}"

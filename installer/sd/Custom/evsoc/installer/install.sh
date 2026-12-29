@@ -53,6 +53,8 @@ VERIFY="${EVSOC_VERIFY_BIN:-$PAYLOAD/evsoc_verify}"
 BASE_EXISTED=0
 [ -d "$BASE" ] && BASE_EXISTED=1
 TOUCHED=0
+TOUCHED_LSD=0
+LSD_PRE="$BASE/backup/lsd.sh.pre-install"
 
 # SD volume for an additional off-device backup of the stock mm-ipod.
 SDVOL="${EVSOC_SD_VOL:-}"
@@ -101,16 +103,17 @@ lsd_layout_ok() {
 }
 
 rollback() {
-    rm -f "$LSD.evsoc-new" 2>/dev/null || true
-    if [ "$TOUCHED" = 1 ] && [ -f "$LSD_BACKUP" ] && [ -f "$LSD" ]; then
-        if cp "$LSD_BACKUP" "$LSD.evsoc-rollback" &&
+    rm -f "$LSD.evsoc-new" "$LSD.evsoc-rollback" 2>/dev/null || true
+    if [ "$TOUCHED_LSD" = 1 ] && [ -f "$LSD_PRE" ] && [ -f "$LSD" ]; then
+        if cp "$LSD_PRE" "$LSD.evsoc-rollback" &&
            chmod 755 "$LSD.evsoc-rollback" &&
            mv "$LSD.evsoc-rollback" "$LSD"; then
             echo "EVSOC_LSD_ROLLBACK_OK"
         else
-            echo "EVSOC_LSD_ROLLBACK_FAILED_USE=$LSD_BACKUP"
+            echo "EVSOC_LSD_ROLLBACK_FAILED_USE=$LSD_PRE"
         fi
     fi
+    rm -f "$LSD_PRE" "$LSD_PRE.evsoc-new" 2>/dev/null || true
     if [ "$TOUCHED" = 1 ] && [ -f "$BACKUP" ]; then
         if cp "$BACKUP" "$MMIPOD.evsoc-rollback" &&
            chmod 755 "$MMIPOD.evsoc-rollback" &&
@@ -211,16 +214,20 @@ cp "$PAYLOAD/SHA256SUMS" "$BASE/SHA256SUMS.evsoc-new" || fail COPY_MANIFEST
 mv "$BASE/SHA256SUMS.evsoc-new" "$BASE/SHA256SUMS" || fail ACTIVATE_MANIFEST
 
 # Live feed: add EvSocFeed.jar to the HMI boot classpath prepend list in lsd.sh.
-# Back up lsd.sh once; patch only the single BOOTCLASSPATH prepend line; verify
-# layout and ksh syntax before activating; rollback restores the backup.
-if [ ! -f "$LSD_BACKUP" ]; then
+# Back up the current (tokenless) lsd.sh, patch only the single BOOTCLASSPATH
+# prepend line, verify layout and ksh syntax before activating. If lsd.sh
+# already carries the token (reinstall/update), neither lsd.sh nor the backup is
+# rewritten. A CarPlay Maps update replaces lsd.sh; running install/update again
+# refreshes lsd.sh.orig to that new version before patching. Rollback restores
+# the exact pre-install lsd.sh snapshot of this run (never a stale backup).
+HAS_TOKEN=$(awk 'index($0, "/mnt/app/evsoc/EvSocFeed.jar:") > 0 { n++ } END { print n + 0 }' "$LSD")
+if [ "$HAS_TOKEN" = 0 ]; then
     cp "$LSD" "$LSD_BACKUP.evsoc-new" || fail LSD_BACKUP_COPY
     chmod 644 "$LSD_BACKUP.evsoc-new" || fail LSD_BACKUP_CHMOD
     mv "$LSD_BACKUP.evsoc-new" "$LSD_BACKUP" || fail LSD_BACKUP_ACTIVATE
-fi
-if awk 'index($0, "/mnt/app/evsoc/EvSocFeed.jar:") > 0 { found=1 } END { exit !found }' "$LSD"; then
-    cp "$LSD" "$LSD.evsoc-new" || fail LSD_STAGE
-else
+    cp "$LSD" "$LSD_PRE.evsoc-new" || fail LSD_SNAPSHOT_COPY
+    chmod 644 "$LSD_PRE.evsoc-new" || fail LSD_SNAPSHOT_CHMOD
+    mv "$LSD_PRE.evsoc-new" "$LSD_PRE" || fail LSD_SNAPSHOT_ACTIVATE
     awk '
         /^BOOTCLASSPATH="\$BOOTCLASSPATH -Xbootclasspath\/p:/ && !done {
             sub(/-Xbootclasspath\/p:/, "-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:");
@@ -229,19 +236,28 @@ else
         { print }
         END { if (!done) exit 1 }
     ' "$LSD" > "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_PATCH; }
-fi
-chmod 755 "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_CHMOD; }
-awk '
-    /^BOOTCLASSPATH="\$BOOTCLASSPATH -Xbootclasspath\/p:/ { bcp++; if (index($0, "/mnt/app/evsoc/EvSocFeed.jar:") > 0) tok++ }
-    /^\$J9 .*\$BOOTCLASSPATH .*-jxe/ { launch=NR }
-    END { exit !(bcp == 1 && launch > 0 && tok == 1) }
-' "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_PATCH_VERIFY; }
-if [ -x /bin/ksh ]; then
-    /bin/ksh -n "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_SYNTAX; }
+    chmod 755 "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_CHMOD; }
+    awk '
+        /^BOOTCLASSPATH="\$BOOTCLASSPATH -Xbootclasspath\/p:/ { bcp++; if (index($0, "/mnt/app/evsoc/EvSocFeed.jar:") > 0) tok++ }
+        /^\$J9 .*\$BOOTCLASSPATH .*-jxe/ { launch=NR }
+        END { exit !(bcp == 1 && launch > 0 && tok == 1) }
+    ' "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_PATCH_VERIFY; }
+    if [ -x /bin/ksh ]; then
+        /bin/ksh -n "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_SYNTAX; }
+    else
+        sh -n "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_SYNTAX; }
+    fi
+    mv "$LSD.evsoc-new" "$LSD" || fail LSD_ACTIVATE
+    TOUCHED_LSD=1
+elif [ "$HAS_TOKEN" = 1 ]; then
+    awk '
+        /^BOOTCLASSPATH="\$BOOTCLASSPATH -Xbootclasspath\/p:/ { bcp++; if (index($0, "/mnt/app/evsoc/EvSocFeed.jar:") > 0) tok++ }
+        /^\$J9 .*\$BOOTCLASSPATH .*-jxe/ { launch=NR }
+        END { exit !(bcp == 1 && launch > 0 && tok == 1) }
+    ' "$LSD" || fail LSD_PATCH_VERIFY
 else
-    sh -n "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_SYNTAX; }
+    fail LSD_TOKEN_COUNT_UNEXPECTED
 fi
-mv "$LSD.evsoc-new" "$LSD" || fail LSD_ACTIVATE
 
 # Install our launcher as the active mm-ipod (same filesystem /mnt/app).
 LAUNCHER_TMP="$APP/armle/usr/sbin/.mm-ipod.evsoc-new"
@@ -255,6 +271,7 @@ verify_file "$MMIPOD" "$(payload_sum mm-ipod)" || fail ACTIVE_LAUNCHER_FINAL_VER
 verify_file "$SYS_CFG" "$CFG_SHA" || fail SYSTEM_CFG_UNEXPECTEDLY_CHANGED
 verify_file "$DRIVER" "$DRIVER_SHA" || fail DRIVER_UNEXPECTEDLY_CHANGED
 lsd_layout_ok "$LSD" || fail LSD_FINAL_VERIFY
+rm -f "$LSD_PRE" "$LSD_PRE.evsoc-new" 2>/dev/null || true
 
 if [ "$TEST" != 1 ]; then
     sync

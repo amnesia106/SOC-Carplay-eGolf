@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runs on MMX (invoked by the GEM wrapper via `on -f mmx`).
-# Finds the EV-status package on /fs/sda0 or /fs/sdb0, runs install|uninstall|status,
+# Finds the EV-status package on /fs/sda0 or /fs/sdb0, runs install|uninstall|status|detach|dump,
 # writes the output to $SD/Log/evsoc/<action>-<timestamp>.log and prints it.
 set -u
 PATH="/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin:/mnt/app/armle/bin:/mnt/app/armle/usr/bin:/mnt/app/armle/sbin:/mnt/app/armle/usr/sbin:${PATH:-}"
 export PATH
 ACTION="${1:-status}"
 case "$ACTION" in
-    install|uninstall|status|dump) ;;
+    install|uninstall|status|detach|dump) ;;
     *) echo "EVSOC_BAD_ACTION=$ACTION"; exit 2 ;;
 esac
 

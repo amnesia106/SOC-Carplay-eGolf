@@ -24,6 +24,7 @@ APP="$R/mnt/app"
 MMIPOD="$APP/armle/usr/sbin/mm-ipod"
 DRIVER="$APP/armle/lib/dll/ipod-drvr-iap2.so"
 SYS_CFG="$R/mnt/system/etc/mm/iap2.cfg"
+LSD="$APP/eso/hmi/lsd/lsd.sh"
 BASE="$APP/evsoc"
 BACKUP="$BASE/backup/mm-ipod.stock"
 VERIFY="${EVSOC_VERIFY_BIN:-$BASE/evsoc_verify}"
@@ -70,6 +71,18 @@ show "active mm-ipod" "$MMIPOD" "$STOCK_SHA"
 show "backup mm-ipod" "$BACKUP" "$STOCK_SHA"
 show "carplay driver" "$DRIVER" "$DRIVER_SHA"
 show "system iap2.cfg" "$SYS_CFG" "$CFG_SHA"
+if [ -f "$LSD" ]; then
+    TOKCNT=$(awk 'index($0, "/mnt/app/evsoc/EvSocFeed.jar:") > 0 { n++ } END { print n + 0 }' "$LSD")
+    if [ "$TOKCNT" = 1 ]; then
+        echo "lsd.sh live feed: ACTIVE (EvSocFeed.jar token present)"
+    elif [ "$TOKCNT" = 0 ]; then
+        echo "lsd.sh live feed: DETACHED (run EV-Status install/update after CarPlay Maps update)"
+    else
+        echo "lsd.sh live feed: UNEXPECTED token lines=$TOKCNT"
+    fi
+else
+    echo "lsd.sh live feed: MISSING"
+fi
 if [ -f "$BASE/libev_mu1367.so" ]; then
     echo "hook: $(sha_of "$BASE/libev_mu1367.so")"
     echo "launcher: $(sha_of "$BASE/mm-ipod")"

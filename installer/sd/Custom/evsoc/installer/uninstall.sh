@@ -3,7 +3,8 @@
 # Restores the verified stock mm-ipod from /mnt/app/evsoc/backup/mm-ipod.stock
 # (or from the off-device SD backup Log/evsoc/mm-ipod.stock.backup if the
 # in-car backup is missing/corrupt) and removes /mnt/app/evsoc.
-# Leaves driver, iap2.cfg, lsd.sh untouched.
+# Removes only our EvSocFeed.jar token from lsd.sh; leaves the rest of lsd.sh,
+# driver and iap2.cfg untouched.
 #
 # Host mock test hooks: EVSOC_TEST_ROOT, EVSOC_TEST_STOCK_SHA, EVSOC_TEST_STOCK_SIZE,
 # EVSOC_VERIFY_BIN, EVSOC_SD_VOL

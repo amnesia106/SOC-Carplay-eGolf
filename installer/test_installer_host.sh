@@ -71,6 +71,12 @@ run_status() {
     EVSOC_VERIFY_BIN="$VERIFY" sh "$HERE/status.sh" 2>&1
 }
 
+run_detach() {
+    EVSOC_TEST_ROOT="$1" EVSOC_TEST_STOCK_SHA="$STOCK_SHA" \
+    EVSOC_TEST_DRIVER_SHA="$DRIVER_SHA" EVSOC_TEST_CFG_SHA="$CFG_SHA" \
+    EVSOC_VERIFY_BIN="$VERIFY" sh "$HERE/detach.sh" 2>&1
+}
+
 # ==== test 1: fresh install, reinstall/update, status, uninstall ==========
 R1="$WORK/root1"
 SD1="$WORK/sd1"
@@ -213,6 +219,104 @@ echo "$out" | grep -q 'LSD_SH_LAYOUT_UNSUPPORTED' && pass "lsd layout reason rep
 check "bad lsd layout: lsd.sh untouched" "$(sha "$R7/mnt/app/eso/hmi/lsd/lsd.sh")" "$(sha "$WORK/lsd7.orig")"
 check "bad lsd layout: mm-ipod untouched" "$(sha "$R7/mnt/app/armle/usr/sbin/mm-ipod")" "$(sha "$WORK/stock7.orig")"
 [ -e "$R7/mnt/app/evsoc" ] && fail "bad lsd layout: evsoc created" || pass "bad lsd layout: nothing installed"
+
+# ==== test 8: detach before CarPlay Maps update, reattach afterwards =======
+R8="$WORK/root8"
+make_root "$R8"
+cp "$R8/mnt/app/eso/hmi/lsd/lsd.sh" "$WORK/lsd8.orig"
+BASE8="$R8/mnt/app/evsoc"
+LSD8="$R8/mnt/app/eso/hmi/lsd/lsd.sh"
+MM8="$R8/mnt/app/armle/usr/sbin/mm-ipod"
+OWR8="$R8/mnt/app/carplay-mu1367-openwl-s2"
+out=$(run_install "$R8"); rc=$?
+check "root8 install ok" "$rc" "0"
+mkdir -p "$OWR8"
+cat > "$OWR8/control.sh" <<'EOS'
+#!/bin/ksh
+ k19) echo "$M/mnt/app/eso/hmi/lsd/lsd.sh";;
+EOS
+printf 'k19 %s\n' "$(sha "$WORK/lsd8.orig")" > "$OWR8/installed.index"
+out=$(run_detach "$R8"); rc=$?
+check "detach exit 0" "$rc" "0"
+echo "$out" | grep -q 'EVSOC_DETACH_OK' && pass "detach reports EVSOC_DETACH_OK" || fail "detach output: $out"
+echo "$out" | grep -q 'receipt check: detached lsd.sh matches' && pass "detach verifies CarPlay Maps installed receipt" || fail "detach receipt line missing: $out"
+check "detach removes EvSocFeed token" "$(awk 'index($0,"/mnt/app/evsoc/EvSocFeed.jar:")>0{n++} END{print n+0}' "$LSD8")" "0"
+check "detached lsd.sh equals pre-update originals" "$(sha "$LSD8")" "$(sha "$WORK/lsd8.orig")"
+check "detach keeps mm-ipod launcher" "$(sha "$MM8")" "$(sha "$PAYLOAD/mm-ipod")"
+check "detach keeps evsoc install" "$(cat "$BASE8/state" 2>/dev/null)" "installed"
+[ -e "$LSD8.evsoc-new" ] && fail "detach leftover staging" || pass "no detach staging leftover"
+out=$(run_detach "$R8"); rc=$?
+check "second detach exit 0" "$rc" "0"
+echo "$out" | grep -q 'EVSOC_DETACH_NOTHING_TO_DO' && pass "second detach is a no-op" || fail "second detach output: $out"
+out=$(run_status "$R8"); rc=$?
+echo "$out" | grep -q 'lsd.sh live feed: DETACHED' && pass "status reports DETACHED" || fail "status detached line missing: $out"
+
+# simulate the CarPlay Maps v1.7.3 update replacing lsd.sh (tokenless OPENWL layout)
+cat > "$WORK/lsd8.v173base" <<'EOF'
+#!/bin/ksh
+BASE_DIR=/mnt/app/eso/hmi/lsd
+# OPENWL_BEGIN wireless CarPlay HMI package, every start while the layer is on (ENABLED); removed by its uninstall
+OPENWL=
+OWP=/mnt/persist/wlcp
+OWJ=$BASE_DIR/lsd/jars/pmcp-wl-f5ae0688.jar
+OWG=$BASE_DIR/lsd/jars/CarPlayMU1367Guidance-53674a91.jar
+OWA=$BASE_DIR/lsd/jars/CarPlayMU1367Audio-a01467e3.jar
+OWT=$BASE_DIR/lsd/jars/UITuningWireless-3671a0d9.jar
+if [ "${RUN_MODE:-}" != "swdl" ] && [ -e $OWP/ENABLED ] && [ -r "$OWJ" ] && [ -r "$OWG" ] && [ -r "$OWA" ] && [ -r "$OWT" ]; then
+ OPENWL="$OWJ:$OWG:$OWA:$OWT:"
+fi
+( echo "hmi=${OPENWL:-off}" > /ramdisk/openwl-hmi ) 2>/dev/null
+BOOTCLASSPATH="$BOOTCLASSPATH -Xbootclasspath/p:${OPENWL}$BASE_DIR/lsd/jars/CarPlayMU1367Guidance.jar:$BASE_DIR/lsd/jars/CarPlayMU1367Audio.jar:$BASE_DIR/lsd/jars/CarPlayMU1367NavIgnore.jar"
+# OPENWL_END
+$J9 $VMOPTIONS $BOOTCLASSPATH -jxe $HMI_JXE &
+EOF
+cp "$WORK/lsd8.v173base" "$LSD8"
+out=$(run_install "$R8"); rc=$?
+check "reattach after CarPlay update exit 0" "$rc" "0"
+echo "$out" | grep -q 'install mode: update' && pass "reattach uses update path" || fail "reattach mode missing: $out"
+check "reattach adds EvSocFeed token" "$(awk 'index($0,"/mnt/app/evsoc/EvSocFeed.jar:")>0{n++} END{print n+0}' "$LSD8")" "1"
+awk '/^BOOTCLASSPATH="/ && index($0, "-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:${OPENWL}") > 0 {ok=1} END{exit !ok}' "$LSD8" && pass "reattach places token before OPENWL in prepend line" || fail "reattach token placement wrong"
+check "lsd.sh backup refreshed to new CarPlay version" "$(sha "$BASE8/backup/lsd.sh.orig")" "$(sha "$WORK/lsd8.v173base")"
+check "mm-ipod backup still stock after reattach" "$(sha "$BASE8/backup/mm-ipod.stock")" "$(sha "$WORK/stock.orig")"
+[ -e "$BASE8/backup/lsd.sh.pre-install" ] && fail "pre-install snapshot leftover" || pass "no pre-install lsd.sh snapshot leftover"
+out=$(run_status "$R8"); rc=$?
+echo "$out" | grep -q 'lsd.sh live feed: ACTIVE' && pass "status reports ACTIVE after reattach" || fail "status active line missing: $out"
+printf 'k19 %s\n' "$(sha "$WORK/lsd8.v173base")" > "$OWR8/installed.index"
+out=$(run_detach "$R8"); rc=$?
+check "detach against new v1.7.3 receipt exit 0" "$rc" "0"
+check "detached lsd.sh equals new CarPlay base" "$(sha "$LSD8")" "$(sha "$WORK/lsd8.v173base")"
+
+# ==== test 9: detach refuses a mismatching CarPlay receipt, unchanged ====
+R9="$WORK/root9"
+make_root "$R9"
+out=$(run_install "$R9"); rc=$?
+check "root9 install ok" "$rc" "0"
+LSD9="$R9/mnt/app/eso/hmi/lsd/lsd.sh"
+MM9="$R9/mnt/app/armle/usr/sbin/mm-ipod"
+OWR9="$R9/mnt/app/carplay-mu1367-openwl-s2"
+mkdir -p "$OWR9"
+cp "$OWR8/control.sh" "$OWR9/control.sh"
+printf 'k19 %s\n' "$(printf 'wrong-lsd-receipt\n' | shasum -a 256 | awk '{print $1}')" > "$OWR9/installed.index"
+cp "$LSD9" "$WORK/lsd9.before"
+out=$(run_detach "$R9"); rc=$?
+check "detach with wrong receipt refused" "$rc" "1"
+echo "$out" | grep -q 'EVSOC_DETACH_FAIL=CARPLAY_RECEIPT_MISMATCH' && pass "detach mismatch reason reported" || fail "detach mismatch output: $out"
+check "detach mismatch: lsd.sh untouched" "$(sha "$LSD9")" "$(sha "$WORK/lsd9.before")"
+check "detach mismatch: mm-ipod launcher kept" "$(sha "$MM9")" "$(sha "$PAYLOAD/mm-ipod")"
+[ -e "$LSD9.evsoc-new" ] && fail "detach mismatch leftover staging" || pass "detach mismatch: no staging leftover"
+
+# ==== test 10: detach refuses broken lsd.sh layout =========================
+R10="$WORK/root10"
+make_root "$R10"
+out=$(run_install "$R10"); rc=$?
+check "root10 install ok" "$rc" "0"
+LSD10="$R10/mnt/app/eso/hmi/lsd/lsd.sh"
+printf '#!/bin/ksh\n# no BOOTCLASSPATH prepend line\n$J9 -jxe:lsd.jxe &\n' > "$LSD10"
+cp "$LSD10" "$WORK/lsd10.before"
+out=$(run_detach "$R10"); rc=$?
+check "detach broken lsd.sh refused" "$rc" "1"
+echo "$out" | grep -q 'EVSOC_DETACH_FAIL=LSD_SH_LAYOUT_UNSUPPORTED' && pass "detach broken layout reason reported" || fail "detach broken layout output: $out"
+check "detach broken layout: lsd.sh untouched" "$(sha "$LSD10")" "$(sha "$WORK/lsd10.before")"
 
 echo "=== installer host test: $CHECKS checks, $FAILS failed ==="
 if [ "$FAILS" = 0 ]; then echo "RESULT: PASS"; exit 0; else echo "RESULT: FAIL"; exit 1; fi

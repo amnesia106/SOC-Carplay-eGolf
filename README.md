@@ -70,14 +70,14 @@ Currently supported (fail-closed — anything else is refused before the first w
 |---|---|
 | Head unit | MIB2 High (Discover Pro), VW **MU1367 K4525**, AID **791** 12.3" |
 | HMI | `/ifs/lsd.jxe` size 55 840 541 bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
-| CarPlay Maps | **v1.7.0-e**, driver `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
+| CarPlay Maps | **v1.7.0-e** (tested in car) and **v1.7.3** (same driver/config hashes; use the [CarPlay Maps update](#updating-carplay-maps) detach/reattach steps), driver `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
 | CarPlay Maps config | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
 | Stock `mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installed |
 | Phone | iPhone with CarPlay (EV routing set up) |
 | Connection | USB cable directly to the unit **or** a CarPlay SmartDongle — both tested and working |
 
-Other firmware trains (e.g. P4521, other CarPlay Maps versions) need new offsets/hashes — see [Open issues](#open-issues).
+Other firmware trains (e.g. P4521) or CarPlay Maps versions with a different driver/config need new offsets/hashes — see [Open issues](#open-issues).
 
 ---
 
@@ -99,6 +99,20 @@ Other firmware trains (e.g. P4521, other CarPlay Maps versions) need new offsets
    - If the vehicle list is missing, go to iPhone Settings → General → CarPlay → forget the car, reconnect, and accept the EV routing prompt; then plan a route in Apple Maps.
 6. The EV-Status **Status** entry shows hashes, the live snapshot and the hook log.
 
+### Updating CarPlay Maps
+
+CarPlay Maps updates (for example **v1.7.0-e → v1.7.3**) remove their old wireless layer first and verify `lsd.sh` against that layer's installed file hashes. Our `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:` entry makes that check fail (`INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED`), so detach it first and reattach it afterwards:
+
+1. **Update toolbox** from the new CarPlay Maps SD (GEM → Update toolbox) so the EV-Status helper scripts are refreshed.
+2. **Detach the EV boot entry:** GEM → **MQB Coding → Customization → EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln**, or run on the unit:
+   `/bin/ksh /fs/sda0/Custom/evsoc/installer/detach.sh`
+   
+   It removes only our token from `lsd.sh`, verifies the result against the installed CarPlay Maps wireless layer's `installed.index` hash and reports `EVSOC_DETACH_OK`. EV files, `mm-ipod` launcher and backups stay in place; the live feed is paused and the hook falls back to the static values in `ev.conf` until reattached.
+3. **Run the CarPlay Maps update** exactly as described in its `START_HERE.md` (phones off, repeat INSTALL and restarts until it reports `V173_COMPLETE`, or the equivalent final line of the new release).
+4. **Reattach and verify:** GEM → **EV-Status → EV-Status installieren / aktualisieren** (`EVSOC_INSTALL_OK`, refreshes `/mnt/app/evsoc/backup/lsd.sh.orig` to the new CarPlay Maps `lsd.sh`), reboot, then check **Status**: it must show `lsd.sh live feed: ACTIVE`.
+
+The driver `ipod-drvr-iap2.so` and `/mnt/system/etc/mm/iap2.cfg` are byte-identical between v1.7.0-e and v1.7.3, so the EV installer's hash checks pass unchanged. Detach fails closed without touching `lsd.sh` if its result does not match the CarPlay Maps receipt.
+
 ### Uninstall
 
 GEM → **EV-Status → EV-Status entfernen**: restores the verified stock `mm-ipod` (from `/mnt/app/evsoc/backup/mm-ipod.stock` or the SD backup `Log/evsoc/mm-ipod.stock.backup`), removes the `EvSocFeed.jar` entry from `lsd.sh` and deletes `/mnt/app/evsoc`. Reboot afterwards.
@@ -113,7 +127,7 @@ Immediate kill switch without uninstalling: create `/mnt/app/evsoc/disable` and 
 |---|---|---|
 | `/mnt/app/evsoc/` | new: hook, launcher copy, `EvSocFeed.jar`, `iap2.cfg`, `ev.conf`, `evsoc_verify`, `SHA256SUMS` | removed by uninstall |
 | `/mnt/app/evsoc/backup/mm-ipod.stock` | copy of stock `mm-ipod` | restored by uninstall; extra off-device copy on SD under `Log/evsoc/mm-ipod.stock.backup` |
-| `/mnt/app/evsoc/backup/lsd.sh.orig` | copy of `lsd.sh` before the boot-classpath edit | used by installer rollback |
+| `/mnt/app/evsoc/backup/lsd.sh.orig` | copy of `lsd.sh` before the boot-classpath edit; refreshed on reattach after a CarPlay Maps update | installer rollback uses a per-run pre-install snapshot |
 | `/mnt/app/armle/usr/sbin/mm-ipod` | replaced by the launcher wrapper | stock restored by uninstall |
 | `/mnt/app/eso/hmi/lsd/lsd.sh` | one `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:` entry added to the existing `BOOTCLASSPATH` prepend line | token removed by uninstall |
 | `/mnt/app/eso/hmi/engdefs/evsoc.esd`, `scripts/mqb/evsoc_*.sh` | GEM menu helpers (after Update toolbox) | harmless; can be deleted manually |
@@ -188,6 +202,8 @@ Repository layout:
 |---|---|
 | Install refuses with `…_HASH_MISMATCH` / `…REQUIRED` | Unit or CarPlay Maps version differs from the [compatibility table](#compatibility). Nothing was changed. |
 | Install refuses with `LSD_SH_LAYOUT_UNSUPPORTED` | `lsd.sh` layout differs; do not force it. |
+| CarPlay Maps update fails with `INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED` | EV boot entry was still attached. Run **EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln** first (must end with `EVSOC_DETACH_OK`), then repeat INSTALL/restart as the CarPlay Maps guide says. |
+| Status shows `lsd.sh live feed: DETACHED` or Apple Maps shows the fallback 77 % / 168 km | Detached for a CarPlay Maps update. Run **EV-Status → EV-Status installieren / aktualisieren**, reboot, check **Status** shows `ACTIVE`. |
 | Apple Maps still shows 77 % / 168 km | Live feed not active. Run GEM → EV-Status → **Status** and inspect `Log/evsoc/latest-status.log`: `evsoc.live` must exist (`soc=…`, `range_km=…`, `end=1`) and `evsoc.log` must contain `live_values_applied`. |
 | `evsoc.live` missing | HMI did not load `EvSocFeed.jar` (check `lsd.sh` entry and reboot) or `/dev/shmem` write failed. |
 | Vehicles list missing in Apple Maps | Forget and reconnect CarPlay on the iPhone, then open Apple Maps while connected. |
@@ -289,14 +305,14 @@ Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzu
 |---|---|
 | Headunit | MIB2 High (Discover Pro), VW **MU1367 K4525**, AID **791** 12,3" |
 | HMI | `/ifs/lsd.jxe` 55 840 541 Bytes, SHA-256 `09167f1d0ae5340e992821bf92a56bcc5d45965b1dc24af3e4cc9d096a07507a` (HMI `H29.319.75`) |
-| CarPlay Maps | **v1.7.0-e**, Treiber `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
+| CarPlay Maps | **v1.7.0-e** (im Auto getestet) und **v1.7.3** (gleiche Treiber-/Config-Hashes; Schritte zum [Abkoppeln/Wiederanbinden](#carplay-maps-aktualisieren) beachten), Treiber `ipod-drvr-iap2.so` SHA-256 `0ca39135a9f2326d9781ae7b010b96ad0355a97562d133d6dec8a1633921ee85` |
 | CarPlay-Maps-Konfiguration | `/mnt/system/etc/mm/iap2.cfg` SHA-256 `0d41293494fbac1ec4aa73dce0082e5ffcb656f4164aef8f0afbda48f25f8713` |
 | Stock-`mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 Bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installiert |
 | Telefon | iPhone mit CarPlay (EV-Routing eingerichtet) |
 | Verbindung | USB-Kabel direkt an der Unit **oder** CarPlay-SmartDongle – beides getestet und funktioniert |
 
-Andere Firmware-Stände (z. B. P4521, andere CarPlay-Maps-Versionen) benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
+Andere Firmware-Stände (z. B. P4521) oder CarPlay-Maps-Versionen mit anderem Treiber/anderer Config benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
 
 ## Installation
 
@@ -315,6 +331,20 @@ Andere Firmware-Stände (z. B. P4521, andere CarPlay-Maps-Versionen) benötigen 
    - Fehlt die Fahrzeugliste: iPhone → Einstellungen → Allgemein → CarPlay → Auto ignorieren, neu verbinden und den EV-Routing-Hinweis bestätigen; danach eine Route in Apple Maps planen.
 6. Der EV-Status-Eintrag **Status** zeigt Hashes, den Live-Snapshot und das Hook-Log.
 
+### CarPlay Maps aktualisieren
+
+CarPlay-Maps-Updates (z. B. **v1.7.0-e → v1.7.3**) entfernen zuerst ihre alte Wireless-Schicht und prüfen dabei `lsd.sh` gegen die gespeicherten Hashes dieser Schicht. Unser `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:`-Eintrag lässt diese Prüfung scheitern (`INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED`). Deshalb vorher abkoppeln und danach wieder anbinden:
+
+1. **Update toolbox** von der neuen CarPlay-Maps-SD (GEM → Update toolbox), damit die EV-Status-Helferskripte aktualisiert werden.
+2. **EV-Boot-Eintrag abkoppeln:** GEM → **MQB Coding → Customization → EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln**, oder auf der Unit:
+   `/bin/ksh /fs/sda0/Custom/evsoc/installer/detach.sh`
+   
+   Entfernt nur unseren Token aus `lsd.sh`, prüft das Ergebnis gegen den `installed.index`-Hash der installierten CarPlay-Maps-Wireless-Schicht und meldet `EVSOC_DETACH_OK`. EV-Dateien, `mm-ipod`-Launcher und Backups bleiben erhalten; der Live-Feed pausiert und der Hook nutzt bis zum Wiederanbinden die statischen Werte aus `ev.conf`.
+3. **CarPlay-Maps-Update ausführen** – genau nach dessen `START_HERE.md` (Telefone aus, INSTALL und Neustarts wiederholen, bis es `V173_COMPLETE` bzw. die entsprechende Abschlusszeile der neuen Version meldet).
+4. **Wieder anbinden und prüfen:** GEM → **EV-Status → EV-Status installieren / aktualisieren** (`EVSOC_INSTALL_OK`, aktualisiert `/mnt/app/evsoc/backup/lsd.sh.orig` auf die neue CarPlay-Maps-`lsd.sh`), neu starten, dann **Status** prüfen: dort muss `lsd.sh live feed: ACTIVE` stehen.
+
+Treiber `ipod-drvr-iap2.so` und `/mnt/system/etc/mm/iap2.cfg` sind zwischen v1.7.0-e und v1.7.3 byte-identisch, daher laufen die Hash-Prüfungen des EV-Installers unverändert durch. Das Abkoppeln bricht ohne Änderung an `lsd.sh` ab, falls das Ergebnis nicht zum CarPlay-Maps-Receipt passt.
+
 ### Deinstallation
 
 GEM → **EV-Status → EV-Status entfernen**: stellt das verifizierte Stock-`mm-ipod` wieder her (aus `/mnt/app/evsoc/backup/mm-ipod.stock` oder dem SD-Backup `Log/evsoc/mm-ipod.stock.backup`), entfernt den `EvSocFeed.jar`-Eintrag aus `lsd.sh` und löscht `/mnt/app/evsoc`. Danach neu starten.
@@ -327,7 +357,7 @@ Sofort-Schalter ohne Deinstallation: `/mnt/app/evsoc/disable` anlegen und `mm-ip
 |---|---|---|
 | `/mnt/app/evsoc/` | neu: Hook, Launcher-Kopie, `EvSocFeed.jar`, `iap2.cfg`, `ev.conf`, `evsoc_verify`, `SHA256SUMS` | wird bei Deinstallation gelöscht |
 | `/mnt/app/evsoc/backup/mm-ipod.stock` | Kopie des Stock-`mm-ipod` | wird bei Deinstallation wiederhergestellt; zusätzliche Kopie auf der SD unter `Log/evsoc/mm-ipod.stock.backup` |
-| `/mnt/app/evsoc/backup/lsd.sh.orig` | Kopie von `lsd.sh` vor der Boot-Classpath-Änderung | für Installer-Rollback |
+| `/mnt/app/evsoc/backup/lsd.sh.orig` | Kopie von `lsd.sh` vor der Boot-Classpath-Änderung; wird beim Wiederanbinden nach einem CarPlay-Maps-Update aktualisiert | Installer-Rollback nutzt einen eigenen Pre-Install-Snapshot |
 | `/mnt/app/armle/usr/sbin/mm-ipod` | durch Launcher-Wrapper ersetzt | Stock wird bei Deinstallation wiederhergestellt |
 | `/mnt/app/eso/hmi/lsd/lsd.sh` | ein `-Xbootclasspath/p:/mnt/app/evsoc/EvSocFeed.jar:`-Eintrag in der vorhandenen `BOOTCLASSPATH`-Prepend-Zeile | Eintrag wird bei Deinstallation entfernt |
 | `/mnt/app/eso/hmi/engdefs/evsoc.esd`, `scripts/mqb/evsoc_*.sh` | GEM-Menü-Helfer (nach Update toolbox) | unkritisch, können manuell gelöscht werden |
@@ -380,7 +410,7 @@ Repository-Struktur:
 ├── src/                 C-Kern, Live-Parser, LD_PRELOAD-Hook, Launcher, Verifier, SHA-256
 ├── tests/               Host-Tests
 ├── livefeed/            EvSocFeed-Hilfsquelle + Hinweise zum vorgebauten JAR
-├── installer/           Install-/Uninstall-/Status-/Dump-Skripte, GEM-Wrapper, Payload, Host-Tests
+├── installer/           Install-/Uninstall-/Detach-/Status-/Dump-Skripte, GEM-Wrapper, Payload, Host-Tests
 │   ├── payload/         vorgebaute QNX-Binaries, EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
 │   └── sd/              fertiger SD-Baum zum Kopieren
 ├── config/              Beispiel-Fallback-Konfiguration
@@ -394,6 +424,8 @@ Repository-Struktur:
 |---|---|
 | Installer bricht ab mit `…_HASH_MISMATCH` / `…REQUIRED` | Unit oder CarPlay-Maps-Version weicht von der [Kompatibilitätstabelle](#kompatibilität) ab. Es wurde nichts verändert. |
 | Installer bricht ab mit `LSD_SH_LAYOUT_UNSUPPORTED` | `lsd.sh`-Layout weicht ab; nicht erzwingen. |
+| CarPlay-Maps-Update scheitert mit `INSTALLED_FILES_CHANGED_USE_RECOVER` / `UNKNOWN_CHANGED_TARGET_PRESERVED` | EV-Boot-Eintrag war noch angehängt. Zuerst **EV-Status → Vor CarPlay-Maps-Update: EV-Status abkoppeln** ausführen (muss mit `EVSOC_DETACH_OK` enden), dann INSTALL/Neustart nach CarPlay-Maps-Anleitung wiederholen. |
+| Status zeigt `lsd.sh live feed: DETACHED` oder Apple Maps zeigt die Fallback-Werte 77 % / 168 km | Für ein CarPlay-Maps-Update abgekoppelt. **EV-Status → EV-Status installieren / aktualisieren** ausführen, neu starten, **Status** muss `ACTIVE` zeigen. |
 | Apple Maps zeigt weiter 77 % / 168 km | Live-Feed nicht aktiv. GEM → EV-Status → **Status** ausführen und `Log/evsoc/latest-status.log` prüfen: `evsoc.live` muss existieren (`soc=…`, `range_km=…`, `end=1`) und `evsoc.log` muss `live_values_applied` enthalten. |
 | `evsoc.live` fehlt | HMI hat `EvSocFeed.jar` nicht geladen (`lsd.sh`-Eintrag prüfen und neu starten) oder Schreiben nach `/dev/shmem` schlug fehl. |
 | Fahrzeugliste fehlt in Apple Maps | CarPlay auf dem iPhone ignorieren und neu verbinden, dann Apple Maps bei bestehender Verbindung öffnen. |
