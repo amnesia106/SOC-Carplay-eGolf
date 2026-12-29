@@ -35,8 +35,12 @@ verify_file() {
     "$VERIFY" sha256 "$1" "$2" >/dev/null 2>&1
 }
 
+MOUNTED_RW=0
 fail() {
     rm -f "$LSD.evsoc-new" 2>/dev/null || true
+    if [ "$MOUNTED_RW" = 1 ] && [ "$TEST" != 1 ]; then
+        mount -ur /mnt/app >/dev/null 2>&1 || true
+    fi
     echo "EVSOC_DETACH_FAIL=$1"
     exit 1
 }
@@ -58,6 +62,12 @@ if [ "$TOKCNT" = 0 ]; then
     exit 0
 fi
 [ "$TOKCNT" = 1 ] || fail LSD_TOKEN_COUNT_UNEXPECTED
+
+# /mnt/app is mounted read-only at boot; remount writable before staging lsd.sh.
+if [ "$TEST" != 1 ]; then
+    mount -uw /mnt/app || fail MOUNT_APP_RW
+    MOUNTED_RW=1
+fi
 
 # Remove only our token from the single BOOTCLASSPATH prepend line.
 awk '
@@ -100,6 +110,8 @@ chmod 755 "$LSD.evsoc-new" || { rm -f "$LSD.evsoc-new"; fail LSD_CHMOD; }
 mv "$LSD.evsoc-new" "$LSD" || { rm -f "$LSD.evsoc-new"; fail LSD_ACTIVATE; }
 if [ "$TEST" != 1 ]; then
     sync
+    mount -ur /mnt/app >/dev/null 2>&1 || true
+    MOUNTED_RW=0
 fi
 
 echo "EVSOC_DETACH_OK"

@@ -318,5 +318,8 @@ check "detach broken lsd.sh refused" "$rc" "1"
 echo "$out" | grep -q 'EVSOC_DETACH_FAIL=LSD_SH_LAYOUT_UNSUPPORTED' && pass "detach broken layout reason reported" || fail "detach broken layout output: $out"
 check "detach broken layout: lsd.sh untouched" "$(sha "$LSD10")" "$(sha "$WORK/lsd10.before")"
 
+grep -q 'mount -uw /mnt/app' "$HERE/detach.sh" && pass "detach remounts /mnt/app writable" || fail "detach misses mount -uw /mnt/app"
+grep -q 'mount -ur /mnt/app' "$HERE/detach.sh" && pass "detach remounts /mnt/app read-only again" || fail "detach misses mount -ur /mnt/app"
+
 echo "=== installer host test: $CHECKS checks, $FAILS failed ==="
 if [ "$FAILS" = 0 ]; then echo "RESULT: PASS"; exit 0; else echo "RESULT: FAIL"; exit 1; fi
