@@ -30,7 +30,7 @@ This plugin teaches the iPhone what the e-Golf already knows: how full the tract
 - **Live SoC** from the car's own HMI (`DSICarHybrid` / `DSICarEco`) → Apple Maps **Vehicles** page and EV routing (no static values, updates while driving).
 - **Apple Maps EV routing** on CarPlay: estimated battery on arrival and automatic charging stops, using the car's live SoC/range and editable charging/consumption models.
 - **AID map stays untouched**: CarPlay Maps keeps mirroring the Apple Maps cluster stream to the Active Info Display.
-- **Native wireless CarPlay (CarPlay Maps v1.7.3)** is supported too: the installer swaps in an EV-enabled `wlcpd` (built from the GPL-3.0 open wireless source) with the same live feed, backup and rollback. Cable, SmartDongle and native wireless all feed Apple Maps.
+- **Native wireless CarPlay (CarPlay Maps v1.7.3)** is supported and verified in the car: the installer swaps in an EV-enabled `wlcpd` (built from the GPL-3.0 open wireless source) with the same live feed, backup and rollback. Cable, SmartDongle and native wireless all feed Apple Maps.
 - **Fail-closed installer** with SHA-256 checks, backups, rollback and an uninstaller.
 - Everything runs through a **Green Engineering Menu (GEM)** menu entry on the unit.
 
@@ -236,7 +236,6 @@ Tracked on GitHub:
 - [#2 Verbrauchs- und Ladekurven kalibrieren; Vollreichweite aus Live-Reichweite/SoC ableiten](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/2)
 - [#3 ResidualEnergy, Lade- und Steckerzustand anbinden (0xA101 Feld 25/28)](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/3)
 - [#4 Unterstützung weiterer Firmware- und CarPlay-Maps-Versionen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/4)
-- [#5 EV-Routing über natives Wireless-CarPlay (v1.7.3, wlcpd) unterstützen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5)
 
 ---
 
@@ -289,7 +288,7 @@ Dieses Plugin bringt dem iPhone bei, was der e-Golf ohnehin schon weiß: wie vol
 - **Live-SoC** aus dem HMI des Fahrzeugs (`DSICarHybrid` / `DSICarEco`) → Apple Maps **Fahrzeuge**-Seite und EV-Routing (keine statischen Werte, Aktualisierung während der Fahrt).
 - **Apple Maps EV-Routing** auf CarPlay: geschätzter Akkustand bei Ankunft und automatische Ladestopps, basierend auf Live-SoC/Reichweite und editierbaren Lade-/Verbrauchsmodellen.
 - **AID-Karte bleibt unangetastet**: CarPlay Maps spiegelt weiterhin den Apple-Maps-Cluster-Stream auf das Active Info Display.
-- **Natives Wireless-CarPlay (CarPlay Maps v1.7.3)** wird ebenfalls unterstützt: Der Installer tauscht ein EV-fähiges `wlcpd` (aus der GPL-3.0-OpenWL-Quelle gebaut) mit demselben Live-Feed, Backup und Rollback ein. Kabel, SmartDongle und natives Wireless speisen Apple Maps.
+- **Natives Wireless-CarPlay (CarPlay Maps v1.7.3)** wird ebenfalls unterstützt und ist im Auto verifiziert: Der Installer tauscht ein EV-fähiges `wlcpd` (aus der GPL-3.0-OpenWL-Quelle gebaut) mit demselben Live-Feed, Backup und Rollback ein. Kabel, SmartDongle und natives Wireless speisen Apple Maps.
 - **Fail-closed-Installer** mit SHA-256-Prüfungen, Backups, Rollback und Uninstaller.
 - Alles läuft über einen Eintrag im **Green Engineering Menu (GEM)** auf der Unit.
 
@@ -473,7 +472,6 @@ Auf GitHub verfolgt:
 - [#2 Verbrauchs- und Ladekurven kalibrieren; Vollreichweite aus Live-Reichweite/SoC ableiten](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/2)
 - [#3 ResidualEnergy, Lade- und Steckerzustand anbinden (0xA101 Feld 25/28)](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/3)
 - [#4 Unterstützung weiterer Firmware- und CarPlay-Maps-Versionen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/4)
-- [#5 EV-Routing über natives Wireless-CarPlay (v1.7.3, wlcpd) unterstützen](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5)
 
 ## Datenschutz und Haftungsausschluss
 
