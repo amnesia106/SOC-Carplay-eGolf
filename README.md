@@ -77,11 +77,13 @@ Currently supported (fail-closed — anything else is refused before the first w
 | Stock `mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installed |
 | Phone | iPhone with CarPlay (EV routing set up) |
-| Connection | USB cable, CarPlay SmartDongle **or** CarPlay Maps v1.7.3 native wireless (EV-enabled `wlcpd`, see [`wireless/`](wireless/)) |
+| Connection | USB cable, CarPlay SmartDongle (with [`smartdongle/`](smartdongle/) EV-Identify overlay when using the AID shim) **or** CarPlay Maps v1.7.3 native wireless (EV-enabled `wlcpd`, see [`wireless/`](wireless/)) |
 
 Other firmware trains (e.g. P4521) or CarPlay Maps versions with a different driver/config need new offsets/hashes — see [Open issues](#open-issues).
 
 > **CarPlay Maps v1.7.3 note:** native wireless CarPlay uses its own iAP2 stack in `wlcpd`, outside the `mm-ipod` hook. The EV installer therefore also replaces the exact v1.7.3 stock `wlcpd` with an EV-enabled build (same `ev.conf`/`/dev/shmem/evsoc.live` feed, backed up and restored on detach/uninstall). If another `wlcpd` version is found, it is left untouched and EV routing stays cable/SmartDongle-only. See [`wireless/`](wireless/) and [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
+
+> **SmartDongle EV Identify overlay:** when a SmartDongle/V851SE runs the AID second-screen shim (`native111.so` from `octacon84/carplay-vc-dongle`), the MIB2 EV hook already delivers live `0xA101` SoC/range, but the dongle rebuilds the phone-facing iAP2 Identify and omits the EV connector/status metadata. [`smartdongle/`](smartdongle/) provides an optional GPL-3.0-or-later preload overlay (`evident.so`) that rewrites only the dongle's phone-facing `0x1D01` Identify (e-Golf, electric, CCS2 40 kW / Type 2 7.2 kW, message IDs `0xA100`–`0xA102`), leaving the live feed untouched. It has its own `install.sh`/`remove`, no firmware flash; tested in the car with live SoC/range and CCS2/Mennekes in Apple Maps. See also [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
 
 ---
 
@@ -171,7 +173,7 @@ While the live feed is running, SoC and range come from the car (charging/plug s
 The C code is portable C99 and tested on the host:
 
 ```sh
-make test        # core tests, launcher rewrite test, installer/uninstaller mock-root tests
+make test        # core tests, launcher rewrite test, installer/uninstaller mock-root tests, SmartDongle Identify rewrite tests
 make host-audit  # compile the QNX hook/launcher sources with host warnings
 ```
 
@@ -201,6 +203,7 @@ Repository layout:
 │   ├── payload/         prebuilt QNX binaries (incl. EV wlcpd), EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
 │   └── sd/              ready-to-copy SD tree
 ├── wireless/            GPL-3.0 patch + build notes for the EV-enabled wlcpd
+├── smartdongle/         optional SmartDongle EV-Identify preload overlay (GPL-3.0, not part of the SD installer)
 ├── config/              example fallback config
 ├── tools/               driver layout checker
 └── docs/images/         screenshots
@@ -251,6 +254,7 @@ Tracked on GitHub:
 - [brisoleg/e-golf-mib2](https://github.com/brisoleg/e-golf-mib2) — MU1367 AID / launcher / stock hash reference
 - [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) / omonob — CarPlay Maps VC integration for MU1367/AID 791
 - [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) — GPL-3.0 open wireless CarPlay receiver (`wlcpd`/`airplayd`) that the EV wireless patch extends
+- [octacon84/carplay-vc-dongle](https://github.com/octacon84/carplay-vc-dongle) — GPL-3.0 V851SE SmartDongle AID second-screen shim (`native111.so`); `smartdongle/` chains after it and its launcher/upload helper are derived from it
 - [luka-dev/qnx65-armv7-toolchain](https://github.com/luka-dev/qnx65-armv7-toolchain) — QNX 6.5 cross-toolchain
 - [jilleb/mib2-toolbox](https://github.com/jilleb/mib2-toolbox) — Green Engineering Menu / Toolbox
 
@@ -328,11 +332,13 @@ Derzeit unterstützt (fail-closed – alles andere wird vor dem ersten Schreibzu
 | Stock-`mm-ipod` | SHA-256 `de99a7f4dd941589c6d5173b7601856275c4ea615229058ec84b8e3efa748d27`, 40 297 Bytes |
 | Toolbox | MIB2 Toolbox / Green Engineering Menu installiert |
 | Telefon | iPhone mit CarPlay (EV-Routing eingerichtet) |
-| Verbindung | USB-Kabel, CarPlay-SmartDongle **oder** natives Wireless-CarPlay ab CarPlay Maps v1.7.3 (EV-fähiges `wlcpd`, siehe [`wireless/`](wireless/)) |
+| Verbindung | USB-Kabel, CarPlay-SmartDongle (mit [`smartdongle/`](smartdongle/)-EV-Identify-Overlay bei AID-Shim) **oder** natives Wireless-CarPlay ab CarPlay Maps v1.7.3 (EV-fähiges `wlcpd`, siehe [`wireless/`](wireless/)) |
 
 Andere Firmware-Stände (z. B. P4521) oder CarPlay-Maps-Versionen mit anderem Treiber/anderer Config benötigen neue Offsets/Hashes – siehe [Offene Issues](#offene-issues).
 
 > **Hinweis zu CarPlay Maps v1.7.3:** Das native Wireless-CarPlay nutzt einen eigenen iAP2-Stack in `wlcpd` außerhalb des `mm-ipod`-Hooks. Der EV-Installer ersetzt deshalb auch das exakte v1.7.3-Stock-`wlcpd` durch einen EV-fähigen Build (gleicher `ev.conf`-/`/dev/shmem/evsoc.live`-Feed, mit Backup und Wiederherstellung beim Abkoppeln/Deinstallieren). Bei einer anderen `wlcpd`-Version bleibt diese unberührt und EV-Routing läuft nur per Kabel/SmartDongle. Siehe [`wireless/`](wireless/) und [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
+
+> **SmartDongle-EV-Identify-Overlay:** Läuft ein SmartDongle/V851SE mit dem AID-Second-Screen-Shim (`native111.so` aus `octacon84/carplay-vc-dongle`), liefert der MIB2-EV-Hook zwar live `0xA101`-SoC/Reichweite, aber der Dongle baut das phone-seitige iAP2-Identify neu auf und lässt die EV-Stecker-/Status-Metadaten weg. [`smartdongle/`](smartdongle/) enthält ein optionales GPL-3.0-or-later-Preload-Overlay (`evident.so`), das nur das phone-seitige `0x1D01` des Dongles umschreibt (e-Golf, electric, CCS2 40 kW / Typ 2 7,2 kW, Nachrichten-IDs `0xA100`–`0xA102`); der Live-Feed bleibt unberührt. Eigenes `install.sh`/`remove`, kein Firmware-Flash; im Auto mit Live-SoC/Reichweite und CCS2/Mennekes in Apple Maps getestet. Siehe auch [#5](https://github.com/amnesia106/SOC-Carplay-eGolf/issues/5).
 
 ## Installation
 
@@ -413,7 +419,7 @@ Solange der Live-Feed läuft, kommen SoC und Reichweite aus dem Auto (Lade-/Stec
 Der C-Code ist portables C99 und wird auf dem Host getestet:
 
 ```sh
-make test        # Kern-Tests, Launcher-Rewrite-Test, Installer-/Uninstaller-Mock-Root-Tests
+make test        # Kern-Tests, Launcher-Rewrite-Test, Installer-/Uninstaller-Mock-Root-Tests, SmartDongle-Identify-Rewrite-Tests
 make host-audit  # QNX-Hook-/Launcher-Quellen mit Host-Warnungen kompilieren
 ```
 
@@ -438,6 +444,7 @@ Repository-Struktur:
 │   ├── payload/         vorgebaute QNX-Binaries (inkl. EV-wlcpd), EvSocFeed.jar, iap2.cfg, ev.conf, SHA256SUMS
 │   └── sd/              fertiger SD-Baum zum Kopieren
 ├── wireless/            GPL-3.0-Patch + Build-Hinweise für das EV-fähige wlcpd
+├── smartdongle/         optionales SmartDongle-EV-Identify-Preload-Overlay (GPL-3.0, nicht Teil des SD-Installers)
 ├── config/              Beispiel-Fallback-Konfiguration
 ├── tools/               Treiber-Layout-Prüfer
 └── docs/images/         Screenshots
@@ -482,6 +489,7 @@ Auf GitHub verfolgt:
 - [brisoleg/e-golf-mib2](https://github.com/brisoleg/e-golf-mib2) – MU1367-AID-/Launcher-/Stock-Hash-Referenz
 - [tomasz-twardzicki/MHI2-Carplay-Maps](https://github.com/tomasz-twardzicki/MHI2-Carplay-Maps) / omonob – CarPlay-Maps-VC-Integration für MU1367/AID 791
 - [chrzanowy/mhi2-wireless-carplay](https://github.com/chrzanowy/mhi2-wireless-carplay) – GPL-3.0-Open-Wireless-CarPlay-Empfänger (`wlcpd`/`airplayd`), den der EV-Wireless-Patch erweitert
+- [octacon84/carplay-vc-dongle](https://github.com/octacon84/carplay-vc-dongle) – GPL-3.0-V851SE-SmartDongle-AID-Second-Screen-Shim (`native111.so`); `smartdongle/` hängt sich dahinter und leitet Launcher/Upload-Helfer davon ab
 - [luka-dev/qnx65-armv7-toolchain](https://github.com/luka-dev/qnx65-armv7-toolchain) – QNX-6.5-Cross-Toolchain
 - [jilleb/mib2-toolbox](https://github.com/jilleb/mib2-toolbox) – Green Engineering Menu / Toolbox
 

@@ -1,0 +1,3 @@
+# Keep shell scripts LF: device-side md5 checks pin the launcher bytes.
+* text=auto eol=lf
+*.so binary
